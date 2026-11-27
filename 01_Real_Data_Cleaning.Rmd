@@ -87,5 +87,28 @@ data %>%
        x = "Date", y = "Unemployment rate (%)", color = "Group")
 ```
 
+# Model-making
+
+- VAR-L
+- VARX-L
+
+with the 2 penalties (Basic penalty + Own/Other penalty)
+
+Exogenous effect (1): EPU (economic policy uncertainty index)
+Endogenous variables (4): asiang unemployment rate, black unemployment rate, hispanic unemployment rate, white unemployment rate
+
+
+# Simulation Experiments (6 datasets)
+
+- Increase lag order (*1*)
+- Seed (1-2 different seeds)
+- Forecasting horizon ()
+- Increase exogenous effects (*2*) <- *figure out why Own/Other penalty didn't work the way it was supposed to and what simulation conditions are needed*
+
+
+
+
+
+
 
 
