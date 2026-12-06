@@ -6,7 +6,7 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 | File | Experiment Type | Role |
 |---|---|---|
 | `README.md` | |Overview of project and file roles |
-| `00_requirements.R` | | Installs and loads `glmnet`, `ggplot2`, `knitr`, `rmarkdown`, and `BigVAR` |
+| `00_requirements.R` | | Installs and loads `glmnet`, `ggplot2`, `knitr`, `rmarkdown`, `tidyquant`, `dplyr`, `tidyr`, `readr`, `here`, and `BigVAR` |
 | `01_funct_EndogenousCoefficientMatrix.R` | Simulation | Function for constructing true endogenous coefficient matrices at each lag |
 | `02_func_CompanionRadius.R` | Simulation | Function for calculating the companion matrix spectral radius (ensures stability) |
 | `03_func_ExogenousCoefficientMatrix.R` | Simulation | Function for constructing true exogenous coefficient matrices at each lag |
