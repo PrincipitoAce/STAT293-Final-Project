@@ -3,12 +3,22 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 
 ## File Descriptions
 
-| File | Role |
-|---|---|
-| `README.md` | Overview of project and file roles |
-| `00_requirements.R` | Installs and loads `glmnet`, `ggplot2`, `knitr`, `rmarkdown`, and `BigVAR` |
-| `01_funct_GenerateSimData.R` | Function for generating simulated data  |
-
+| File | Experiment Type | Role |
+|---|---|---|
+| `README.md` | |Overview of project and file roles |
+| `00_requirements.R` | | Installs and loads `glmnet`, `ggplot2`, `knitr`, `rmarkdown`, and `BigVAR` |
+| `01_funct_EndogenousCoefficientMatrix.R` | Simulation | Function for constructing true endogenous coefficient matrices at each lag |
+| `02_func_CompanionRadius.R` | Simulation | Function for calculating the companion matrix spectral radius (ensures stability) |
+| `03_func_ExogenousCoefficientMatrix.R` | Simulation | Function for constructing true exogenous coefficient matrices at each lag |
+| `04_func_GeneratingSimData.R` | Simulation | Functions for generating Gaussian innovations, the exogenous process, and simulated endogenous time series |
+| `05_func_MethodImplementation.R` | Simulation | Functions for fitting unregularized and regularized VAR and VARX models |
+| `06_func_ModelEvaluation.R` | Simulation | Functions for evaluating forecasting accuracy, coefficient estimation accuracy, and variable selection performance |
+| `07_func_ResultsCleaningandSaving.R` | Simulation | Functions for summarizing, organizing, and saving simulation results |
+| `08_data_loading.R` | Real-Data | Loads data for the empirical application |
+| `09_data_preprocessing.R` | Real-Data |  Cleans and preprocesses data for the empirical application |
+| `10_fit_model.R` | Real-Data |  Fits models to the empirical data |
+| `11_RMD_model_evaluation.rmd` | Real-Data |  Evaluates and compares model performance in the empirical application |
+| `11_RMD_Simulation.Rmd` | Simulation |  Evaluates and compares model performance in the empirical application |
 
 ## Reproducibility Instructions
 
@@ -17,6 +27,6 @@ First, download the zip file for this repository. After extracting your files, u
 ```
 source("00_requirements.R")
 rmarkdown::render("11_RMD_Simulation.Rmd")
-rmarkdown::render("21_RMD_VAR_EstimatorComparison.Rmd")
+rmarkdown::render("11_RMD_model_evaluation.rmd")
 ```
 
