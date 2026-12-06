@@ -1,0 +1,61 @@
+---
+title: "Horizon Analysis"
+author: "Alexis Fernandes"
+output:
+  pdf_document: default
+---
+```{r}
+source("00_Requirements.R")
+source("01_data_loading.R")
+source("02_data_preprocessing.R")
+source("03_fit_model.R")
+```
+
+
+
+```{r}
+r_original <- fit_horizon(
+  h = 1, p = 4, s = 4,
+  gran = c(25, 10)
+)
+
+r_original$table
+
+```
+
+```{r}
+r_original_large <- fit_horizon(
+  h = 12, p = 4, s = 4,
+  gran = c(25, 10)
+)
+r_original_large$table
+```
+
+
+```{r}
+r_expanded <- fit_horizon(
+  h = 1,
+  p = 4,
+  s = 4,
+  gran = c(1000, 20)
+)
+
+r_expanded$table
+```
+
+```{r}
+r_expanded_large <- fit_horizon(
+  h = 12,
+  p = 4,
+  s = 4,
+  gran = c(1000, 20)
+)
+
+r_expanded_large$table
+```
+
+
+
+
+
+
