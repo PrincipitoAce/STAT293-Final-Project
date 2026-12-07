@@ -1,15 +1,21 @@
-source("00_Requirements.R")
-
+source("00_requirements.R")
+set.seed(92129)
 ## identify and retrieve data
 series <- c(
+  ## endogenous variables
   white = "LNS14000003",
   black = "LNS14000006",
   hispanic = "LNS14000009",
   asian = "LNS14032183",
+  
+  ## exo variables
   epu = "USEPUINDXM",
   cpi = "CPIAUCSL",
   fed_funds = "FEDFUNDS",
-  labor_force = "CIVPART"
+  labor_force = "CIVPART",
+  payrolls = "PAYEMS",
+  job_openings = "JTSJOL",
+  consumer_sentiment = "UMCSENT"
 )
 
 ## specify the observation period
@@ -17,7 +23,6 @@ start_date <- as.Date("2003-01-01")
 end_date   <- as.Date("2024-12-31") # We change if we want later observations
 
 ## downloading the data
-############ Downloading from FRED #################
 
 raw_fred <- tq_get(
   x = unname(series),
