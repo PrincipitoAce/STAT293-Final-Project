@@ -19,6 +19,7 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 | `10_func_fit_model.R` | Real-Data |  Fits models to the empirical data |
 | `11_RMD_Simulation.Rmd` | Simulation |  Fits and evaluates model performance for the simulated experiments |
 | `12_RMD_model_evaluation.rmd` | Real-Data |  Evaluates and compares model performance in the empirical application |
+| `13_RMD_preCOVIDanalysis.rmd` | Real-Data | Fits the model for data prior to COVID as a sensitivity analysis |
 | `21_RMD_SimulationFigures.Rmd` | Simulation |  Creates figures from final report using saved, final results from simulation experiments |
 
 ## Reproducibility Instructions
