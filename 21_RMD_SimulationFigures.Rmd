@@ -1,0 +1,681 @@
+---
+title: "Final VARX Simulation Figures"
+author: "Ace I. Mejia-Sanchez"
+date: "2026-12-6"
+output: html_document
+---
+
+The figures below summarize forecasting performance, coeff recovery, and sparsity across the simulation conditions. All figures are based on the saved simulation results, with no additional model fitting.
+
+# Load data and check replication coverage
+
+```{r}
+#### Loading libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+#### Importing simulation results
+# File paths relative to project folder
+results_dir <- "Final_Simulation_Results"
+results_path <- file.path(results_dir, "Current_Results.csv")
+summary_path <- file.path(results_dir, "Current_Summary.csv")
+
+# Check that both final CSV files are available
+if (!file.exists(results_path) || !file.exists(summary_path)) {
+  stop("Missing simulation results in ", results_dir)
+}
+
+# Import individual fits and summary across replications
+results <- read.csv(results_path)
+saved_summary <- read.csv(summary_path)
+
+# Create folder for saving all figures and summary tables
+output_dir <- file.path(results_dir, "Plots")
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
+#### Ordering simulation conditions and models
+condition_order <- c(paste0("A", 1:6), paste0("B", 1:2),
+                     paste0("C", 1:2), paste0("D", 1:4),
+                     paste0("E", 1:2), paste0("F", 1:2),
+                     paste0("G", 1:2), paste0("H", 1:2))
+model_order <- c("VAR", "VARX", "VAR-L", "VARX-L")
+
+#### Checking num of attempted fits
+# 100 attempted fits per condition and model
+# Rank deficient OLS fits are expected in some conditions
+fit_keys <- results[c("id", "replication", "model")]
+num_duplicates <- anyDuplicated(fit_keys)
+stopifnot(num_duplicates == 0)
+stopifnot(all(results$id %in% condition_order),
+          all(results$model %in% model_order),
+          all(results$replication %in% seq_len(100)))
+
+# Count attempted fits (including unavailable OLS fits)
+attempted_fits <- results %>% count(id, model)
+stopifnot(nrow(attempted_fits) == 22 * 4,
+          all(attempted_fits$n == 100))
+
+print(table(results$status))
+
+#### Extracting successful fits
+successful_results <- results %>%
+  filter(status == "OK", is.finite(MSFE))
+
+# Ordering conditions and models for figures
+successful_results <- successful_results %>%
+  mutate(
+    id = factor(id, levels = condition_order),
+    model = factor(model, levels = model_order)
+  )
+
+stopifnot(!anyNA(successful_results$id), !anyNA(successful_results$model))
+
+#### Summarizing forecasting accuracy
+# Calc mean MSFE, SD, and MCSE across successful replications
+forecast_summary <- successful_results %>%
+  group_by(id, model) %>%
+  summarise(
+    n_rep = n(),
+    mean_MSFE = mean(MSFE),
+    sd_MSFE = sd(MSFE),
+    MCSE = sd_MSFE / sqrt(n_rep),
+    .groups = "drop"
+  )
+
+rep_counts <- forecast_summary %>%
+  count(n_rep, name = "condition_model_groups")
+print(rep_counts)
+# Check 100 successful LASSO fits per condition
+# OLS summaries use the actual number of successful fits
+regularized_summary <- forecast_summary %>%
+  filter(model %in% c("VAR-L", "VARX-L"))
+stopifnot(nrow(regularized_summary) == 22 * 2,
+          all(regularized_summary$n_rep == 100))
+
+#### Checking consistency of saved summary
+# Extract saved mean MSFE and num of successful fits
+saved_means <- saved_summary %>%
+  select(id, model, saved_mean = mean_MSFE, successful)
+
+# Match calculated and saved summaries by condition and model
+summary_check <- forecast_summary %>%
+  mutate(id = as.character(id), model = as.character(model))
+summary_check <- left_join(summary_check, saved_means,
+                           by = c("id", "model"))
+
+stopifnot(nrow(summary_check) == nrow(forecast_summary),
+          all(summary_check$successful == summary_check$n_rep),
+          all(abs(summary_check$mean_MSFE - summary_check$saved_mean) < 1e-8))
+```
+
+# Figure 1: Overall forecasting performance
+
+```{r}
+#### Plotting mean MSFE by condition and model
+# Error bars = mean MSFE +/- 1 MCSE
+# Log scale accounts for large differences in MSFE
+plot_overall <- ggplot(forecast_summary,
+                       aes(x = id, y = mean_MSFE, color = model)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_errorbar(aes(ymin = mean_MSFE - MCSE,
+                    ymax = mean_MSFE + MCSE),
+                position = position_dodge(width = 0.65), width = 0.20) +
+  geom_point(position = position_dodge(width = 0.65), size = 2.8) +
+  scale_color_manual(values = setNames(
+    viridisLite::viridis(4, option = "D", end = 0.85),
+    c("VAR", "VARX", "VAR-L", "VARX-L")
+  )) +
+  scale_y_log10() +
+  labs(title = "Overall forecasting performance",
+       subtitle = "100 replications per condition; error bars: +/- 1 MCSE",
+       x = "Simulation condition", y = "Mean per-variable MSFE (log scale)",
+       caption = "Dashed line: expected oracle MSFE = 1") +
+  theme_bw()
+
+print(plot_overall)
+```
+
+# Figure 2: Effect of sample size
+
+```{r}
+#### Extracting conditions for sample size comparison
+# Fixed p = 3, s = 1, and 10 strong exo effects
+# T varies across D2, C2, and D4
+sample_summary <- forecast_summary %>%
+  filter(id %in% c("D2", "C2", "D4"))
+
+# Assign retained sample size to each condition
+sample_summary <- sample_summary %>%
+  mutate(T = case_when(id == "D2" ~ 100,
+                       id == "C2" ~ 200,
+                       id == "D4" ~ 400))
+
+plot_sample <- ggplot(sample_summary,
+                      aes(x = T, y = mean_MSFE, color = model, group = model)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  scale_color_manual(values = setNames(
+    viridisLite::viridis(4, option = "D", end = 0.85),
+    c("VAR", "VARX", "VAR-L", "VARX-L")
+  )) +
+  scale_x_continuous(breaks = c(100, 200, 400)) +
+  scale_y_log10() +
+  labs(title = "Forecasting performance as sample size increases",
+       subtitle = "D2, C2, D4: 10 strong exogenous effects; p = 3, s = 1",
+       x = "Retained time points (T)", y = "Mean MSFE (log scale)",
+       caption = "Dashed line: expected oracle MSFE = 1") +
+  theme_bw()
+
+print(plot_sample)
+```
+
+# Prepare paired forecasting improvements
+
+```{r}
+#### Matching VAR-L and VARX-L fits
+# Pair models fitted to the same dataset (condition and replication)
+paired_gains <- successful_results %>%
+  filter(model %in% c("VAR-L", "VARX-L")) %>%
+  select(id, replication, model, MSFE, MSFE_direct)
+
+# Separate MSFE for each model into its own column
+paired_gains <- paired_gains %>%
+  pivot_wider(names_from = model, values_from = c(MSFE, MSFE_direct))
+
+# Retain pairs with finite MSFE and positive VAR-L MSFE
+paired_gains <- paired_gains %>%
+  filter(is.finite(`MSFE_VAR-L`), is.finite(`MSFE_VARX-L`),
+         `MSFE_VAR-L` > 0)
+
+#### Calc percentage reduction in MSFE for each replication
+# Positive reduction indicates lower MSFE for VARX-L
+msfe_difference <- paired_gains$`MSFE_VAR-L` - paired_gains$`MSFE_VARX-L`
+paired_gains$gain_all <- 100 * msfe_difference / paired_gains$`MSFE_VAR-L`
+
+# Direct MSFE is undefined in conditions without exo effects
+valid_direct <- is.finite(paired_gains$`MSFE_direct_VAR-L`) &
+  is.finite(paired_gains$`MSFE_direct_VARX-L`) &
+  paired_gains$`MSFE_direct_VAR-L` > 0
+
+# Calc reduction only for pairs with defined direct MSFE
+paired_gains$gain_direct <- NA_real_
+direct_difference <- paired_gains$`MSFE_direct_VAR-L`[valid_direct] -
+  paired_gains$`MSFE_direct_VARX-L`[valid_direct]
+paired_gains$gain_direct[valid_direct] <-
+  100 * direct_difference / paired_gains$`MSFE_direct_VAR-L`[valid_direct]
+
+# Check num of paired replications
+stopifnot(nrow(paired_gains) == 22 * 100)
+
+#### Summarizing percentage reduction across replications
+gain_summary <- paired_gains %>%
+  group_by(id) %>%
+  summarise(n_rep = n(),
+            mean_gain = mean(gain_all),
+            sd_gain = sd(gain_all),
+            MCSE = sd_gain / sqrt(n_rep),
+            .groups = "drop")
+```
+
+## Figure 3: Benefit of exogenous information
+
+```{r}
+plot_gain <- ggplot(gain_summary, aes(x = id, y = mean_gain)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_col(fill = viridisLite::viridis(2, option = "D", end = 0.85)[2], width = 0.7) +
+  labs(title = "Does exogenous information improve forecasting?",
+       subtitle = "Paired comparison: VAR-L versus VARX-L",
+       x = "Simulation condition", y = "Mean MSFE reduction (%)",
+       caption = "Positive values favor VARX-L; negative values favor VAR-L.") +
+  theme_bw()
+
+print(plot_gain)
+```
+
+# Figure 4: All responses versus directly affected
+
+```{r}
+# Selecting strong-exo-effect conditions for comparison
+selected_direct <- c("A5", "A6", "B2", "C2", "D2", "D4", "E2", "F2", "H2")
+
+direct_summary <- paired_gains %>%
+  filter(id %in% selected_direct, is.finite(gain_direct))
+
+# Calc mean reduction for all and directly affected responses
+direct_summary <- direct_summary %>%
+  group_by(id) %>%
+  summarise(`All responses` = mean(gain_all),
+            `Directly affected` = mean(gain_direct),
+            .groups = "drop")
+
+# Organize response groups for grouped bar plot
+direct_summary <- direct_summary %>%
+  pivot_longer(cols = c(`All responses`, `Directly affected`),
+               names_to = "response_group", values_to = "mean_gain") %>%
+  mutate(response_group = factor(response_group,
+                                 levels = c("All responses", "Directly affected")))
+
+plot_direct <- ggplot(direct_summary,
+                      aes(x = id, y = mean_gain, fill = response_group)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_col(position = position_dodge(width = 0.8), width = 0.72) +
+  scale_fill_manual(values = setNames(viridisLite::viridis(2, option = "D", end = 0.85),
+                    c("All responses", "Directly affected"))) +
+  labs(title = "Forecasting gains for directly affected responses",
+       subtitle = "VAR-L versus VARX-L in selected strong-effect conditions",
+       x = "Simulation condition", y = "Mean MSFE reduction (%)") +
+  theme_bw()
+
+print(plot_direct)
+```
+
+# Figure 5: Variability across replications
+
+```{r}
+# Selecting conditions for comparison of replication variability
+selected_variability <- c("A5", "A6", "B2", "C2", "D2", "D4", "E2", "H2")
+
+variability_data <- paired_gains %>%
+  filter(id %in% selected_variability)
+
+# Plot distribution of paired MSFE reductions
+plot_variability <- paired_gains %>%
+  filter(id %in% selected_variability) %>%
+  ggplot(aes(x = id, y = gain_all)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_boxplot(fill = viridisLite::viridis(2, option = "D", end = 0.85)[1], width = 0.55) +
+  labs(title = "Variability in forecasting improvements",
+       subtitle = "100 paired replications per displayed condition",
+       x = "Simulation condition", y = "Paired MSFE reduction (%)",
+       caption = "Boxes: median and IQR; points: outlying replications.") +
+  theme_bw()
+
+print(plot_variability)
+```
+
+# Figure 6: Exogenous coefficient recovery
+
+```{r}
+#### Examining exo coeff recovery
+# TPR is undefined when all true exo coeffs are zero
+recovery_summary <- successful_results %>%
+  filter(model == "VARX-L", nonzero_beta > 0)
+
+# Calc mean TPR and FPR as percentages
+recovery_summary <- recovery_summary %>%
+  group_by(id) %>%
+  summarise(TPR = 100 * mean(beta_TPR, na.rm = TRUE),
+            FPR = 100 * mean(beta_FPR, na.rm = TRUE),
+            .groups = "drop")
+
+# Organize selection metrics for grouped bar plot
+recovery_summary <- recovery_summary %>%
+  pivot_longer(cols = c(TPR, FPR), names_to = "metric", values_to = "rate") %>%
+  mutate(metric = factor(metric, levels = c("TPR", "FPR")))
+
+plot_recovery <- ggplot(recovery_summary, aes(x = id, y = rate, fill = metric)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.72) +
+  scale_fill_manual(values = setNames(viridisLite::viridis(2, option = "D", end = 0.85), c("TPR", "FPR"))) +
+  scale_y_continuous(breaks = seq(0, 100, 20), limits = c(0, 100),
+                     expand = expansion(mult = c(0, 0.06))) +
+  labs(title = "Exogenous coefficient recovery: VARX-L",
+       subtitle = "Only conditions with true nonzero exogenous effects",
+       x = "Simulation condition", y = "Average rate (%)") +
+  theme_bw()
+
+print(plot_recovery)
+```
+
+# Figure 7: Regularized models only
+
+```{r}
+#### Extracting regularized models
+regularized_data <- forecast_summary %>%
+  filter(model %in% c("VAR-L", "VARX-L"))
+
+# Plot mean MSFE on original scale
+plot_regularized <- forecast_summary %>%
+  filter(model %in% c("VAR-L", "VARX-L")) %>%
+  ggplot(aes(x = id, y = mean_MSFE, color = model)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_errorbar(aes(ymin = mean_MSFE - MCSE, ymax = mean_MSFE + MCSE),
+                position = position_dodge(width = 0.45), width = 0.16) +
+  geom_point(position = position_dodge(width = 0.45), size = 3) +
+  scale_color_manual(values = setNames(
+    viridisLite::viridis(4, option = "D", end = 0.85),
+    c("VAR", "VARX", "VAR-L", "VARX-L")
+  )) +
+  labs(title = "Forecasting performance of regularized models",
+       subtitle = "100 replications per condition; error bars: +/- 1 MCSE",
+       x = "Simulation condition", y = "Mean per-variable MSFE",
+       caption = "Dashed line: expected oracle MSFE = 1") +
+  theme_bw()
+
+print(plot_regularized)
+```
+# Figure 8: MSFE relative to sample mean
+
+```{r}
+#### Extracting sample mean benchmark
+# Same benchmark for models fitted to the same dataset
+mean_benchmarks <- results %>%
+  filter(model == "VAR-L") %>%
+  select(id, replication,
+         sample_mean_loss = mean_bench)
+
+#### Calc MSFE relative to sample mean
+# Match benchmark by condition and replication
+relative_results <- successful_results %>%
+  left_join(mean_benchmarks,
+            by = c("id", "replication"))
+
+# Convert benchmark to per-variable MSFE
+relative_results$sample_mean_MSFE <- relative_results$sample_mean_loss / relative_results$k
+
+# Retain fits with defined positive benchmark MSFE
+relative_results <- relative_results %>%
+  filter(is.finite(sample_mean_MSFE), sample_mean_MSFE > 0)
+
+# Calc ratio of model MSFE to benchmark MSFE
+relative_results$relative_mean <- relative_results$MSFE / relative_results$sample_mean_MSFE
+
+# Calc mean, SD, and MCSE across successful replications
+relative_mean_summary <- relative_results %>%
+  group_by(id, model) %>%
+  summarise(
+    Mean_Relative_MSFE = mean(relative_mean),
+    SD_Relative_MSFE = sd(relative_mean),
+    MCSE = sd(relative_mean) / sqrt(n()),
+    .groups = "drop")
+
+# Organize relative MSFE by condition and model
+relative_mean_table <- relative_mean_summary %>%
+  select(id, model, Mean_Relative_MSFE) %>%
+  pivot_wider(
+    names_from = model,
+    values_from = Mean_Relative_MSFE)
+
+print(relative_mean_table, n = Inf)
+
+
+plot_relative_mean <- ggplot(
+  relative_mean_summary,
+  aes(x = id,
+      y = Mean_Relative_MSFE,
+      color = model,
+      group = model)) +
+  geom_hline(yintercept = 1,
+             linetype = "dashed") +
+  geom_point(
+    position = position_dodge(width = 0.6)
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = Mean_Relative_MSFE - MCSE,
+      ymax = Mean_Relative_MSFE + MCSE
+    ),
+    width = 0.2,
+    position = position_dodge(width = 0.6)
+  ) +
+  scale_color_viridis_d(end = 0.85) +
+  scale_y_log10() +
+  labs(
+    title = "Forecasting Performance Relative to the Sample Mean",
+    x = "Simulation condition",
+    y = "Relative MSFE",
+    color = "Model"
+  ) +
+  theme_bw()
+
+plot_relative_mean
+```
+
+
+# Figure 9: Out-of-sample MSFE
+
+```{r}
+#### Preparing results for plotting
+# Keep successful fits with ordered condition and model labels
+plot_results <- successful_results
+
+# Order saved summary by condition and model
+summary_results <- saved_summary %>%
+  mutate(
+    id = factor(id, levels = condition_order),
+    model = factor(model, levels = model_order)
+  )
+
+#### Calc BigVAR-style OOS MSFE
+# Extract num of endo variables per condition
+k_lookup <- plot_results %>%
+  group_by(id) %>%
+  summarise(k = first(k), .groups = "drop")
+
+# OOS MSFE sums squared forecast errors across endo responses
+# OOS_MSFE = k * per-variable mean MSFE
+oos_plot_data <- summary_results %>%
+  left_join(k_lookup, by = "id")
+
+# Convert per-variable MSFE to OOS MSFE
+oos_plot_data$OOS_MSFE <- oos_plot_data$k * oos_plot_data$mean_MSFE
+oos_plot_data <- oos_plot_data %>%
+  select(id, model, OOS_MSFE)
+
+#### Plotting OOS MSFE
+p_oos <- ggplot(oos_plot_data, aes(x = id, y = OOS_MSFE, fill = model)) +
+  geom_col(position = position_dodge(width = 0.85), width = 0.8) +
+  scale_fill_viridis_d(option = "D", end = 0.9) +
+  labs(
+    title = "Out-of-Sample MSFE by Experimental Condition",
+    subtitle = "Lower values indicate better forecasting performance",
+    x = "Condition",
+    y = "OOS MSFE",
+    fill = "Model"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(p_oos)
+
+# Rank VARX-L conditions by OOS MSFE
+best_oos_conditions <- oos_plot_data %>%
+  filter(model == "VARX-L") %>%
+  arrange(OOS_MSFE)
+
+print(best_oos_conditions)
+
+```
+
+# Figure 10: Estimated and true sparsity
+
+```{r}
+#### Calc sparsity for regularized models
+# Sparsity = proportion of zero coeffs
+# Estimated nonzero endo coeffs = true positives + false positives
+# TP = TPR * num of true nonzero coeffs
+# FP = FPR * num of true zero coeffs
+
+sparsity_replication <- plot_results %>%
+  filter(model %in% c("VAR-L", "VARX-L")) %>%
+  rowwise() %>%
+  mutate(
+    # Total num of possible coeffs
+    Phi_total = k^2 * p,
+    Beta_total = if_else(model == "VARX-L", k * s, 0),
+    Total_coefficients = Phi_total + Beta_total,
+
+    # Num of true nonzero and zero endo coeffs
+    Phi_true_nonzero = p * (k + sum(k - seq_len(bands))),
+    Phi_true_zero = Phi_total - Phi_true_nonzero,
+
+    # Num of true nonzero exo coeffs
+    Beta_true_nonzero = if_else(model == "VARX-L", nonzero_beta, 0),
+
+    # Calc true and false positives for endo coeffs
+    Phi_TP = if_else(Phi_true_nonzero > 0, round(Phi_TPR * Phi_true_nonzero), 0),
+    Phi_FP = if_else(Phi_true_zero > 0, round(Phi_FPR * Phi_true_zero), 0),
+    Phi_est_nonzero = Phi_TP + Phi_FP,
+
+    # Num of estimated nonzero exo coeffs
+    Beta_est_nonzero = if_else(model == "VARX-L", beta_selected, 0),
+
+    # Calc estimated proportion of zero coeffs
+    Estimated_sparsity =
+      1 - (Phi_est_nonzero + Beta_est_nonzero) / Total_coefficients,
+
+    # Calc true proportion of zero coeffs
+    True_sparsity =
+      1 - (Phi_true_nonzero + Beta_true_nonzero) / Total_coefficients
+  ) %>%
+  ungroup()
+
+# Calc mean and SD of estimated sparsity across replications
+sparsity_plot_data <- sparsity_replication %>%
+  group_by(id, model) %>%
+  summarise(
+    Estimated_sparsity = mean(Estimated_sparsity, na.rm = TRUE),
+    SD_sparsity = sd(Estimated_sparsity, na.rm = TRUE),
+    True_sparsity = first(True_sparsity),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    id = factor(id, levels = condition_order),
+    model = factor(model, levels = model_order))
+
+#### Plotting estimated and true sparsity
+p_sparsity <- ggplot(
+  sparsity_plot_data,
+  aes(x = id, y = Estimated_sparsity, fill = model)
+) +
+  geom_col(
+    position = position_dodge(width = 0.85),
+    width = 0.8
+  ) +
+  geom_point(
+    aes(y = True_sparsity, group = model, shape = "True sparsity"),
+    position = position_dodge(width = 0.85),
+    size = 2.8,
+    color = "black",
+    fill = "white"
+  ) +
+  scale_fill_viridis_d(
+    option = "D",
+    end = 0.9,
+    breaks = c("VAR-L", "VARX-L")
+  ) +
+  scale_shape_manual(
+    values = c("True sparsity" = 23),
+    name = NULL
+  ) +
+  scale_y_continuous(
+    labels = scales::percent_format(accuracy = 1),
+    limits = c(0, 1)
+  ) +
+  labs(
+    title = "Estimated Sparsity Ratio by Experimental Condition",
+    subtitle = "Bars = estimated sparsity; points = true sparsity",
+    x = "Condition",
+    y = "Sparsity ratio",
+    fill = "Model"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(p_sparsity)
+
+# Rank VARX-L conditions by estimated sparsity
+best_sparsity_conditions <- sparsity_plot_data %>%
+  filter(model == "VARX-L") %>%
+  arrange(desc(Estimated_sparsity))
+
+print(best_sparsity_conditions)
+
+# Rank VARX-L conditions by absolute sparsity error
+closest_sparsity_conditions <- sparsity_plot_data %>%
+  mutate(Sparsity_error = abs(Estimated_sparsity - True_sparsity)) %>%
+  filter(model == "VARX-L") %>%
+  arrange(Sparsity_error)
+
+print(closest_sparsity_conditions)
+
+#### Saving OOS MSFE and sparsity figures
+ggsave(
+  filename = file.path(output_dir, "OOS_MSFE_by_Condition.png"),
+  plot = p_oos,
+  width = 14,
+  height = 6,
+  dpi = 300,
+  bg = "white")
+
+ggsave(
+  filename = file.path(output_dir, "Sparsity_Ratio_by_Condition.png"),
+  plot = p_sparsity,
+  width = 14,
+  height = 6,
+  dpi = 300,
+  bg = "white")
+```
+
+
+# Summary tables for selected conditions
+
+```{r}
+# F/G: endo coeff recovery for VAR-L
+FG_summary <- successful_results %>%
+  filter(model == "VAR-L", id %in% c("A1", "F1", "G1", "G2")) %>%
+  group_by(id) %>%
+  summarise(mean_MSFE = mean(MSFE),
+            mean_TPR = 100 * mean(Phi_TPR),
+            mean_FPR = 100 * mean(Phi_FPR),
+            mean_Frobenius = mean(Phi_absolute), .groups = "drop")
+
+# H: innovation covariance comparison for VARX-L
+H_summary <- successful_results %>%
+  filter(model == "VARX-L", id %in% c("B2", "H2")) %>%
+  group_by(id) %>%
+  summarise(mean_MSFE = mean(MSFE), mean_TPR = 100 * mean(beta_TPR),
+            mean_FPR = 100 * mean(beta_FPR), .groups = "drop")
+
+print(FG_summary)
+print(H_summary)
+print(forecast_summary %>% filter(id == "D2"))
+print(gain_summary, n = Inf)
+print(direct_summary %>% filter(id == "A5"))
+
+#### Saving figures
+ggsave(file.path(output_dir, "01_Overall_MSFE.png"), plot_overall,
+       width = 13, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "02_Sample_Size.png"), plot_sample,
+       width = 10, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "03_Exogenous_Gain.png"), plot_gain,
+       width = 13, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "04_Direct_Exogenous_Gain.png"), plot_direct,
+       width = 10, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "05_Variability.png"), plot_variability,
+       width = 10, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "06_Exogenous_Recovery.png"), plot_recovery,
+       width = 12, height = 5.5, dpi = 300)
+ggsave(file.path(output_dir, "07_Regularized_Only.png"), plot_regularized,
+       width = 13, height = 5.5, dpi = 300)
+
+ggsave(file.path(output_dir, "08_Relative_Mean_MSFE.png"), plot_relative_mean,
+       width = 13, height = 5.5, dpi = 300)
+
+#### Saving summary tables
+write.csv(forecast_summary, file.path(output_dir, "Forecast_Summary.csv"), row.names = FALSE)
+write.csv(gain_summary, file.path(output_dir, "Exogenous_Gain_Summary.csv"), row.names = FALSE)
+write.csv(direct_summary, file.path(output_dir, "Direct_Gain_Summary.csv"), row.names = FALSE)
+write.csv(recovery_summary, file.path(output_dir, "Exogenous_Recovery_Summary.csv"), row.names = FALSE)
+write.csv(FG_summary, file.path(output_dir, "Endogenous_FG_Summary.csv"), row.names = FALSE)
+write.csv(H_summary, file.path(output_dir, "Innovation_H_Summary.csv"), row.names = FALSE)
+
+message("Figures and tables saved to: ", output_dir)
+```
