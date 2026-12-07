@@ -1,18 +1,21 @@
 ---
 title: "Evaluating Regularized VARX-L Models Through Simulation: Forecasting and Variable Selection"
 author: "Alexis Fernandes and Ace I. Mejia-Sanchez"
-output:
-  pdf_document: default
+output: pdf_document
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{amsmath}
 ---
 
 \begin{center}
+
 ***Abstract***
 
 This project investigates regularized vector autoregressive and vector autoregressive models with exogenous variables for multivariate time series forecasting. The study first uses simulation experiments to see how different regularization structures perform under varying levels of endogenous and exogenous signal strength, sample sizes, and repetitions. Models are evaluated based on out-of-sample mean squared forecast error, coefficient estimation error, and variable selection performance, including true and false positive rates.
 
 Following the simulation study, we apply these methods to real monthly U.S. unemployment data for four demographic groups: Asian, Black, Hispanic, and White workers. Economic indicators are incorporated as exogenous predictors to check whether they provide additional information for forecasting unemployment rates. Model performance is evaluated using rolling time-series cross-validation and compared against historical mean and random walk benchmarks. We also examine model sparsity and forecasting performance under alternative model specifications.
 
-The simulation results show (INSERT CONCLUSIONS HERE FOR SIMULATION). In the real-data application, VAR-L models generally achieve lower out-of-sample forecasting errors than VARX-L models, suggesting that the selected economic indicators do not consistently improve predictive performance under the specifications examined. This study demonstrates the role of regularization in controlling model complexity and the importance of evaluating model performance across different data settings.
+The simulation results show that regularization substantially improves forecasting performance, particularly when sample size is small relative to model dimensionality, while the predictive benefit of incorporating exogenous information depends on exogenous signal strength and the underlying endogenous dynamics. In the real-data application, VAR-L models generally achieve lower out-of-sample forecasting errors than VARX-L models, suggesting that the selected economic indicators do not consistently improve predictive performance under the specifications examined. This study demonstrates the role of regularization in controlling model complexity and the importance of evaluating model performance across different data settings.
 
 \end{center}
 
@@ -82,7 +85,7 @@ $$
 $$
 where $N = T - p$ is the effective sample size. This estimator is similar to the Basic VARX-L model, but it does not include exogenous variables or an intercept. Basu and Michailidis focus on the theoretical properties of the lasso VAR estimator. They show that accurate estimation is possible when the data contain enough information to estimate the coefficients and the relationship between the lagged observations and the errors is sufficiently small. Their results also show that the amount of data needed depends on the number of nonzero coefficients, the model dimensions, and the strength of temporal dependence. Further explanations of the stability and dependence conditions are provided in the Simulation Design section.
 
-### How we implement the the Comparison
+### How we implement the Comparison
 |     We represent the Basu and Michailidis estimator using the Basic lasso penalty applied only to the endogenous variables. We refer to this model as VAR-L. VARX-L includes the additional exogenous variables, while VAR-L does not. To make the comparison fair, we use the same rolling time-series cross-validation procedure to select $\lambda$ for both methods rather than using the theoretical penalty rate from Basu and Michailidis. When the exogenous coefficients are zero, the Basic VARX-L model reduces to VAR-L, assuming the same intercept treatment. This allows us to examine whether including external predictors improves forecasting performance.
 
 ### Differences that motivate the experiments
@@ -99,6 +102,572 @@ These differences lead to four hypotheses that we examine in our simulations. Fi
 
 
 ## Numerical Experiments
+
+## Simulation
+The simulation experiments use the following data-generating process: 
+
+\[
+Y_t =
+\underbrace{\sum_{\ell=1}^{p} \Phi^{(\ell)} Y_{t-\ell}}
+_{\text{Endogenous effects}}
++
+\underbrace{\sum_{j=1}^{s} \beta^{(j)} X_{t-j}}
+_{\text{Exogenous effects}}
++
+\underbrace{u_t}_{\text{Innovations}}
+\]
+
+$Y_t$ represents our vector of endogenous response variables with $k=20$ variables in total, $X_t$ represents our singular exogenous variable, $m = 1$. We have $p$ endogenous lag orders and $s$ exogenous lag orders. The endogenous coefficient matrix is represented by $\Phi^{(\ell)}$ at lag $\ell$ and is $k \times k$. The exogenous coefficient matrix is represented by $\beta^{(j)}$ at lag $j$ and is $k \times m$. Our $k \times 1$ innovation vector is represented by $u_t$ and has a covariance matrix $\Sigma_u$. There are $T$ retained time observations and $\gamma$ and $\rho$ represent our cross-variable coefficient magnitude parameter and target spectral radius respectively. The real-data experiments explore varying forecast horizon $h$ values, however our simulation fixes $h=1$.  
+
+The simulation design contains a total of $22$ simulation conditions. Each condition is evaluated over 100 replications. 
+
+\begin{table}[htbp]
+\centering
+\caption{VARX-L Simulation Experimental Conditions}
+\label{tab:simulation_conditions}
+\small
+\begin{tabular}{lccccccccc}
+\toprule
+Condition & $\rho$ & Strength & $n_\beta$ & $T$ & $p$ & $s$ 
+& Bands & $\gamma$ & $c_u$ \\
+\midrule
+A1 & 0.2 & None   & 0  & 200 & 1 & 1 & 1 & 0.05 & 0.0 \\
+A2 & 0.8 & None   & 0  & 200 & 1 & 1 & 1 & 0.20 & 0.0 \\
+A3 & 0.2 & Weak   & 2  & 200 & 1 & 1 & 1 & 0.05 & 0.0 \\
+A4 & 0.8 & Weak   & 2  & 200 & 1 & 1 & 1 & 0.20 & 0.0 \\
+A5 & 0.2 & Strong & 2  & 200 & 1 & 1 & 1 & 0.05 & 0.0 \\
+A6 & 0.8 & Strong & 2  & 200 & 1 & 1 & 1 & 0.20 & 0.0 \\
+\midrule
+B1 & 0.8 & Weak   & 10 & 200 & 1 & 1 & 1 & 0.20 & 0.0 \\
+B2 & 0.8 & Strong & 10 & 200 & 1 & 1 & 1 & 0.20 & 0.0 \\
+\midrule
+C1 & 0.8 & None   & 0  & 200 & 3 & 1 & 1 & 0.20 & 0.0 \\
+C2 & 0.8 & Strong & 10 & 200 & 3 & 1 & 1 & 0.20 & 0.0 \\
+\midrule
+D1 & 0.8 & None   & 0  & 100 & 3 & 1 & 1 & 0.20 & 0.0 \\
+D2 & 0.8 & Strong & 10 & 100 & 3 & 1 & 1 & 0.20 & 0.0 \\
+D3 & 0.8 & None   & 0  & 400 & 3 & 1 & 1 & 0.20 & 0.0 \\
+D4 & 0.8 & Strong & 10 & 400 & 3 & 1 & 1 & 0.20 & 0.0 \\
+\midrule
+E1 & 0.8 & None   & 0  & 200 & 3 & 3 & 1 & 0.20 & 0.0 \\
+E2 & 0.8 & Strong & 10 & 200 & 3 & 3 & 1 & 0.20 & 0.0 \\
+\midrule
+F1 & 0.8 & None   & 0  & 200 & 1 & 1 & 3 & 0.20 & 0.0 \\
+F2 & 0.8 & Strong & 2  & 200 & 1 & 1 & 3 & 0.20 & 0.0 \\
+\midrule
+G1 & 0.8 & None   & 0  & 200 & 1 & 1 & 1 & 0.25 & 0.0 \\
+G2 & 0.8 & None   & 0  & 200 & 1 & 1 & 1 & 0.50 & 0.0 \\
+\midrule
+H1 & 0.8 & None   & 0  & 200 & 1 & 1 & 1 & 0.20 & 0.5 \\
+H2 & 0.8 & Strong & 10 & 200 & 1 & 1 & 1 & 0.20 & 0.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+### Stability condition 
+
+The endogenous coefficient matrices must be constructed such that the VAR process satisfies the stability condition. The stability condition for a VAR($p$) model is defined as
+
+\[
+\rho(C) = \max_i |\lambda_i(C)| < 1,
+\]
+
+where $\rho(C)$ is the spectral radius of the companion matrix $C$, defined as the largest absolute value of its eigenvalues. 
+If $\rho(C) < 1$, the effects of a shock transmitted through own-lag and cross-variable relationships eventually decay to $0$. 
+If $\rho(C) = 1$, these effects may persist or accumulate over time, while if $\rho(C) > 1$, the effects grow exponentially to infinity. Across all simulation conditions, regardless of the endogenous lag order, our objective is to construct the endogenous coefficient matrices such that $\rho(C)=\rho<1$ as this lets us control the persistence of the endogenous dynamics while varying other characterstics of our data-generating process. 
+
+The construction of the companion matrix depends on the number of endogenous lags, $p$. For a VAR(1) model, there is only one 
+endogenous coefficient matrix, which is itself the companion matrix:
+
+\[
+Y_t = \Phi^{(1)}Y_{t-1} + \varepsilon_t
+\qquad C = \Phi^{(1)}.
+\]
+
+For a VAR(3) model, however, there are three endogenous coefficient matrices, each representing the effects of a different lag:
+
+\[
+Y_t = \Phi^{(1)}Y_{t-1} + \Phi^{(2)}Y_{t-2}
++ \Phi^{(3)}Y_{t-3} + \varepsilon_t.
+\]
+
+The companion matrix combines these three coefficient matrices 
+into a single $3k \times 3k$ matrix:
+
+\[
+C =
+\begin{pmatrix}
+\Phi^{(1)} & \Phi^{(2)} & \Phi^{(3)} \\
+I_k & 0 & 0 \\
+0 & I_k & 0
+\end{pmatrix},
+\]
+
+where $I_k$ is a $k \times k$ identity matrix and each zero block is a $k \times k$ zero matrix. The stability condition must therefore be evaluated using the companion matrix rather than the individual endogenous coefficient matrices.
+
+### Endogenous Coefficient Matrices
+
+|      To introduce both own-lag and cross-variable effects, we begin with a $k \times k$ identity matrix. The diagonal entries represent own-lag effects, while cross-variable effects are introduced alongthe superdiagonal. These entries are initially assigned a value of $\frac{\gamma}{\rho}$, where $\gamma$ represents the cross-variable coefficient magnitude parameter and $\rho$ represents the target spectral radius. Since our simulations contain $k=20$ endogenous variables, the resulting base matrix is
+
+\[
+\underbrace{
+\begin{pmatrix}
+1 & \frac{\gamma}{\rho} & 0 & \cdots & 0 & 0 \\
+0 & 1 & \frac{\gamma}{\rho} & \cdots & 0 & 0 \\
+0 & 0 & 1 & \ddots & \vdots & \vdots \\
+\vdots & \vdots & \ddots & \ddots & \frac{\gamma}{\rho} & 0 \\
+0 & 0 & \cdots & 0 & 1 & \frac{\gamma}{\rho} \\
+0 & 0 & \cdots & 0 & 0 & 1
+\end{pmatrix}
+}_{20 \times 20}.
+\]
+
+For a VAR(1) model, achieving the target spectral radius is relatively straightforward because the companion matrix is 
+identical to the endogenous coefficient matrix. However, for a VAR(3) model, achieving the target spectral radius is more complicated because stability depends on the combined structure of all three endogenous coefficient matrices. Consequently, the coefficient matrices must be constructed and adjusted jointly to ensure that the resulting companion matrix achieves the desired spectral radius.
+
+For VAR(1), we can denote our base matrix as $A$ and multiply it by te target spectral radius $\Phi^{(1)} = \rho A$. Since $A$ is an upper traingular matrix with only $1$'s in its diagonal, all of its eigenvalues are $1$ so $\rho(A)=1$ and $\rho(C)=\rho(\Phi^{(1)})=\rho$. The superdiagonal entries are just $\gamma$ as $\rho(\frac{\gamma}{\rho})=\gamma$. 
+
+For VAR(3), the scaling is more complex given the design of the companion matrix $C$. Three weights are assigned to impose a decreasing coefficient magnitude across lags such tha the first lag has the strongest direct effects $w_1=0.6$, the second has the next strongest direct effects $w_2=0.3$, and the third lag has the weakest direct effects $w_3=0.1$. Each endogenous coefficient matrix is constructed such that $\Phi^{(\ell)} = a w_\ell A$. This provides the following companion matrix, 
+
+\[
+C =
+\begin{pmatrix}
+0.6aA & 0.3aA & 0.1aA \\
+I_k & 0 & 0 \\
+0 & I_k & 0
+\end{pmatrix}
+\]
+
+where $a$ lends $\rho(C)=\rho$. Since all eigenvalues of $A$ are equal to 1, the characteristic equation governing the eigenvalues of the companion matrix can be expressed as
+
+\[
+\lambda^3 - aw_1\lambda^2 - aw_2\lambda - aw_3 = 0.
+\]
+
+To achieve the target spectral radius, we can set $\lambda=\rho$ and solve for the common scaling factor $a$:
+
+\begin{align*}
+\rho^3 = a(w_1\rho^2+w_2\rho+w_3) \\
+1 = a\left(
+\frac{w_1}{\rho}
++\frac{w_2}{\rho^2}
++\frac{w_3}{\rho^3}
+\right) \\
+a = \left(
+\frac{w_1}{\rho}
++\frac{w_2}{\rho^2}
++\frac{w_3}{\rho^3}
+\right)^{-1}
+\end{align*}
+
+More generally, for a VAR($p$) model, the common scaling factor can be defined as
+
+\[
+a = \left(
+\sum_{\ell=1}^{p}\frac{w_\ell}{\rho^\ell}
+\right)^{-1}
+\]
+
+and the endogenous coefficient matrices are constructed as
+
+\[
+\Phi^{(\ell)}=aw_\ell A, \qquad \ell=1,\ldots,p
+\]
+
+For VAR(1), assigning $w_1=1$ simplifies the common scaling factor to $a=\rho$. For VAR(3), the scaling factor accounts 
+for the contribution of all three endogenous lags. Thus, the same general scaling procedure can be applied to both lag orders to achieve the desired spectral radius.
+
+For every simulation condition, we verify that the spectral radius of the resulting companion matrix matches the target spectral radius and satisfies the stability condition $\rho(C)<1$.
+
+In addition to manipulating the spectral radius, we manipulate the sparsity of our endogenous coefficient matrices by varying the number of superdiagonals containing non-zero coefficients. The number of superdiagonals that are non-zero are `bands', or $b$. Most simulation conditions contain more than one non-zero superdiagonal, $b=1$, while conditions F1 and F2 have $b=3$. Provided a given number of bands, the number of non-zero entries in the base matrix $A$ is, 
+
+\begin{align*}
+n_A &= k+\sum_{d=1}^{b}(k-d) \\
+    &= k+bk-\frac{b(b+1)}{2}
+\end{align*}
+
+For $b=1$, there are 20 non-zero diagonal entries and 19 non-zero superdiagonal entries which is a total of 39 non-zero coefficient across each endogenous cofficient matrix. For $b=3$ that number changes to $n_A=20+19+18+17=74$ per matrix. A greater number of bands is equivalent to a greater number of cross-variable relationships without changing the eigenvalues of our base $A$ matrix. The true endogenous sparsity ratio is the proprotion of endogenous coefficients that are non-zero, so $\text{Sparse}_{\Phi}=1-\frac{pn_A}{pk^2}=1-\frac{n_A}{k^2}$. 
+
+
+### Exogenous Coefficient Matrices
+
+|      The exogenous coefficient matrix at each lag is just a $20 \times 1$ matrix as our simulation experiments only contain $m=1$ exogenous variables.
+
+$$
+\beta^{(j)}=
+\begin{pmatrix}
+\beta_1^{(j)}\\
+\beta_2^{(j)}\\
+\vdots\\
+\beta_{20}^{(j)}
+\end{pmatrix},
+\qquad j=1,\ldots,s
+$$
+
+Each coefficient represents the direct effect of the exogenous variable at lag $j$ on the endogenous response $i$. The three characteristics of the exogenous component are manipulated: the magnitude of the exogenous coefficient, the number of non-zero exogenous coefficients, and the exogenous lag order. 
+
+Three levels of exogenous effect strength are considered: none, weak, and strong. For conditions without exogenous effects, all entries of the exogenous coefficient matrices are set to zero. For conditions with weak or strong exogenous effects, we assign nonzero coefficients using alternating coefficient magnitudes. The magnitude of the nonzero coefficients is defined as follows:
+
+\[
+\begin{aligned}
+\text{Weak effects:} \qquad &0.20,\ 0.15,\\
+\text{Strong effects:} \qquad &0.70,\ 0.50
+\end{aligned}
+\]
+
+The number of nonzero exogenous coefficients is represented by $n_\beta$, where $n_\beta\in\{0,2,10\}$. Increasing $s$ increases the total number of possible exogenous coefficients, $N_\beta=kms$, without necessarily increasing the number of true nonzero exogenous coefficients. Since $k=20$ and $m=1$, there are 20 possible coefficients for $s=1$ and 60 for $s=3$. The true exogenous sparsity ratio is
+
+$$
+S_\beta=1-\frac{n_\beta}{kms}
+$$
+
+
+For example, both C2 and E2 contain ten strong exogenous coefficients. However, C2 contains one exogenous lag, whereas E2 contains three. Their true exogenous sparsity ratios are therefore $S_{\beta,\text{C2}}=1-10/20=0.50$ and $S_{\beta,\text{E2}}=1-10/60\approx0.8333$. This allows us to examine the effects of increasing the exogenous lag order while maintaining the number and magnitude of nonzero exogenous coefficients.
+
+We need to distinguish between direct and indirect exogenous effects. An endogenous response variable may have a zero exogenous coefficient but still be indirectly influenced by the exogenous variable through its relationships with other endogenous responses. For example, if $X_{t-1}$ directly affects $Y_{2,t}$ and $Y_{2,t}$ subsequently affects $Y_{1,t+1}$, then the exogenous variable indirectly influences $Y_{1,t+1}$ despite the absence of a direct exogenous coefficient. Thus, we separately evaluate forecasting performance across all responses and the group of them receiving direct exogenous effects.
+
+### Innovation Covariance Matrix
+
+For all simulation conditions, the endogenous innovation vector is generated from a multivariate normal distribution,
+
+$$
+u_t\overset{\mathrm{iid}}{\sim}\mathcal{N}_k(0,\Sigma_u),
+$$
+
+where $\Sigma_u$ is a $20\times20$ innovation covariance matrix. We construct $\Sigma_u$ using a Toeplitz covariance structure, where each entry is defined as
+
+$$
+(\Sigma_u)_{ij}=c_u^{|i-j|},\qquad i,j=1,\ldots,k,
+$$
+
+with diagonal entries defined as one. The parameter $c_u$ controls contemporaneous correlation between innovations of different endogenous variables. For $c_u=0$, the covariance matrix reduces to the identity matrix, $\Sigma_u=I_k$. Consequently, innovations are independent across endogenous variables. Most simulation conditions use this covariance structure.
+
+For H1 and H2, we introduce contemporaneous innovation correlation by assigning $c_u=0.5$:
+
+\[
+\Sigma_u=\begin{pmatrix}
+1&0.5&0.5^2&\cdots&0.5^{19}\\
+0.5&1&0.5&\cdots&0.5^{18}\\
+0.5^2&0.5&1&\cdots&0.5^{17}\\
+\vdots&\vdots&\vdots&\ddots&\vdots\\
+0.5^{19}&0.5^{18}&0.5^{17}&\cdots&1
+\end{pmatrix}.
+\]
+
+The diagonal entries remain equal to one so that the marginal innovation variance of each endogenous variable remains constant across all conditions. However, innovations of neighboring variables are now correlated, with the correlation decreasing as the distance between their indices increases.
+
+To generate innovations with the desired covariance structure, we first generate independent standard normal random vectors $Z_t\overset{\mathrm{iid}}{\sim}\mathcal{N}_k(0,I_k)$. Using the Cholesky decomposition $\Sigma_u=LL^\top$, we generate $u_t=LZ_t$. The resulting innovation vector has covariance
+
+\begin{align*}
+\operatorname{Cov}(u_t)&=L\operatorname{Cov}(Z_t)L^\top\\
+&=LI_kL^\top\\
+&=LL^\top=\Sigma_u.
+\end{align*}
+
+This allows us to introduce contemporaneous dependence between endogenous innovations without changing the endogenous or exogenous coefficient matrices. Unlike the cross-variable dependence introduced through $\Phi^{(\ell)}$, this dependence occurs between innovations at the same time point rather than observations at different time points.
+
+### Time Series Generation
+
+|      For all simulation conditions, the exogenous variable is generated from an AR(1) process,
+
+$$
+X_t=\phi_x X_{t-1}+\eta_t,\qquad \eta_t\overset{\mathrm{iid}}{\sim}\mathcal{N}(0,1),
+$$
+
+where $\phi_x=0.4$. We keep the same autoregressive coefficient fixed across all simulation conditions. Consequently, differences in exogenous effect strength are introduced through the exogenous coefficient matrices rather than changes in the distribution of the exogenous variable. Since $|\phi_x|<1$, the process has a stationary distribution with mean zero and variance
+
+\[
+\operatorname{Var}(X_t)=\frac{1}{1-\phi_x^2}=\frac{1}{1-0.4^2}\approx1.1905
+\]
+
+The stationary initial distribution is $\mathcal{N}(0,1/(1-\phi_x^2))$. The exogenous innovations are independent of the endogenous innovations.
+
+After constructing the endogenous and exogenous coefficient matrices and generating the innovations, we recursively generate the endogenous time series using our DGP. More explicitly, for response variable $i$,
+
+\begin{align*}
+Y_{i,t}={}&\underbrace{\sum_{\ell=1}^{p}\Phi_{ii}^{(\ell)}Y_{i,t-\ell}}_{\text{Own-lag effects}}+
+\underbrace{\sum_{\ell=1}^{p}\sum_{\substack{q=1\\q\neq i}}^{k}\Phi_{iq}^{(\ell)}Y_{q,t-\ell}}_{\text{Cross-variable effects}}\\
+&+\underbrace{\sum_{j=1}^{s}\beta_i^{(j)}X_{t-j}}_{\text{Exogenous effects}}+u_{i,t}
+\end{align*}
+
+The endogenous time series are initialized at zero. To reduce the influence of these initial conditions, a burn-in period is thrown out before retaining $T$ observations for model estimation and evaluation. Within each simulation replication, common underlying random innovations are used across experimental conditions. When the innovation covariance matrix differs, the same underlying standard normal innovations are transformed using the corresponding Cholesky decomposition. This can reduce Monte Carlo variability in comparisons between experimental conditions.
+
+### Experimental Conditions
+
+|      The 22 simulation conditions in Table \ref{tab:simulation_conditions} are divided into eight groups, A to H. Each group is designed to examine different characteristics of the DGP and their implications for forecasting performance and coefficient recovery.
+
+Conditions A1 to A6 examine the relationship between endogenous dependence and the strength of exogenous effects. We consider absent, weak, and strong exogenous effects under both weak and strong endogenous dependence. This was part of the original halfway checkpoint for this particular project. 
+
+Conditions B1 and B2 increase the number of nonzero exogenous coefficients from two to ten under strong endogenous dependence. Comparisons between A4 and B1 and between A6 and B2 examine the effect of increasing the number of exogenous relationships.
+
+Conditions C1 and C2 increase the endogenous lag order from one to three, increasing the total number of endogenous coefficients to be estimated.
+
+Conditions D1-D4 examine the relationship between the number of retained time observations and forecasting performance. Together with C1 and C2, these conditions allow us to examine $T=100$, $T=200$, and $T=400$ while maintaining an endogenous lag order of three. Both absent and strong exogenous effects are considered.
+
+Conditions E1 and E2 increase the exogenous lag order from one to three while maintaining an endogenous lag order of three. Comparisons with C1 and C2 examine the effect of increasing the number of potential exogenous coefficients and redistributing their effects across lags.
+
+Conditions F1 and F2 increase the number of nonzero superdiagonals from one to three, resulting in less sparse endogenous coefficient matrices. Comparisons with A2 and A6, respectively, examine the effects of increasing the number of cross-variable relationships.
+
+Conditions G1 and G2 increase the magnitude of cross-variable coefficients while maintaining the target spectral radius and endogenous sparsity. These conditions contain no true exogenous effects.
+
+Finally, H1 and H2 introduce contemporaneous correlation between endogenous innovations. Comparisons between A2 and H1 and between B2 and H2 examine the influence of correlated innovations while maintaining the same underlying coefficient matrices.
+
+Rather than implementing a full factorial simulation design, we construct targeted experimental conditions to examine specific relationships between characteristics of the DGP and model performance.
+
+### Model Estimation
+
+|      For each simulation condition and replication, we estimate four models: VAR, VARX, VAR-L, and VARX-L. The VAR and VARX models are estimated using ordinary least squares (OLS), while VAR-L and VARX-L use the Basic penalty described by Nicholson, Matteson, and Bien (2017). The Own/Other penalty was discarded due to being too computationally intensive given the time frame provided to extend the project. 
+
+\begin{table}[htbp]
+\centering
+\caption{Models Evaluated in the Simulation Experiments}
+\label{tab:simulation_models}
+\begin{tabular}{lcc}
+\toprule
+Model & Exogenous Predictors & Basic Penalty \\
+\midrule
+VAR & No & No \\
+VARX & Yes & No \\
+VAR-L & No & Yes \\
+VARX-L & Yes & Yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The VAR and VAR-L models use only lagged endogenous observations as predictors, while VARX and VARX-L incorporate both lagged endogenous and exogenous observations. The lag orders are specified according to their respective simulation conditions rather than estimated through model selection.
+
+The VARX model is estimated by minimizing the residual sum of squares,
+
+\[
+\min_{c,\Phi,\beta}\left\{\sum_{t=L+1}^{T_{\text{fit}}}\left\|Y_t-c-\sum_{\ell=1}^{p}\Phi^{(\ell)}Y_{t-\ell}-\sum_{j=1}^{s}\beta^{(j)}X_{t-j}\right\|_2^2\right\},
+\]
+
+where $c$ represents the intercept vector, $L=\max(p,s)$ represents the maximum lag order, and $T_{\text{fit}}$ represents the final observation available during model estimation. The VAR model uses the same objective but excludes the exogenous component.
+
+For VARX-L, we incorporate the Basic penalty into the objective function,
+
+\begin{align*}
+\min_{c,\Phi,\beta}\Bigg\{&\sum_{t=L+1}^{T_{\text{fit}}}\left\|Y_t-c-\sum_{\ell=1}^{p}\Phi^{(\ell)}Y_{t-\ell}-\sum_{j=1}^{s}\beta^{(j)}X_{t-j}\right\|_2^2\\
+&+\lambda\left(\|\Phi\|_1+\|\beta\|_1\right)\Bigg\},
+\end{align*}
+
+where $\lambda$ represents the regularization parameter. The endogenous and exogenous penalties are defined as
+
+\[
+\|\Phi\|_1=\sum_{\ell=1}^{p}\sum_{i=1}^{k}\sum_{q=1}^{k}|\Phi_{iq}^{(\ell)}|,
+\qquad
+\|\beta\|_1=\sum_{j=1}^{s}\sum_{i=1}^{k}\sum_{q=1}^{m}|\beta_{iq}^{(j)}|.
+\]
+
+The Basic penalty encourages sparsity by shrinking individual coefficient estimates towards zero, with some estimates becoming exactly zero. VAR-L uses the same penalized objective but excludes the exogenous contribution and its corresponding penalty. Comparisons between VAR and VARX and between VAR-L and VARX-L examine the predictive benefit of incorporating exogenous information while comparisons between VAR and VAR-L and between VARX and VARX-L examine the predictive benefit of regularization.
+
+### Model Dimensionality
+
+|      The total number of possible endogenous coefficients is $N_\Phi=k^2p$. Similarly, the total number of possible exogenous coefficients is $N_\beta=kms$. Therefore, the total number of possible slope coefficients in VARX is
+
+\[
+N_{\text{VARX}}=k^2p+kms,
+\]
+
+excluding intercepts and innovation covariance parameters. Increasing the endogenous lag order from one to three increases the number of endogenous coefficients from 400 to 1,200. Increasing the exogenous lag order from one to three increases the number of exogenous coefficients from 20 to 60.
+
+While the total number of coefficients describes the dimensionality of the entire system, the number of predictors within each response equation is $d=kp+ms$. This distinction is particularly important for OLS estimation, since the availability of a unique unrestricted least squares estimate depends on the rank of the design matrix within each response equation.
+
+\begin{table}[htbp]
+\centering
+\caption{Model Dimensionality Across Lag Orders}
+\label{tab:model_dimensionality}
+\begin{tabular}{cccccc}
+\toprule
+$p$ & $s$ & $N_\Phi$ & $N_\beta$ & $N_{\text{VARX}}$ & $d$ \\
+\midrule
+1 & 1 & 400 & 20 & 420 & 21 \\
+1 & 3 & 400 & 60 & 460 & 23 \\
+3 & 1 & 1200 & 20 & 1220 & 61 \\
+3 & 3 & 1200 & 60 & 1260 & 63 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+|      For conditions with $p=3$ and $s=1$, each response equation contains 61 predictors, excluding the intercept. When the number of available observations is small relative to the number of predictors, unrestricted estimation may produce unstable or nonunique coefficient estimates. Conditions D1 and D2 are particularly relevant because they contain only 100 retained observations and an endogenous lag order of three.
+
+### Rolling Cross-Validation
+
+|      For each condition and replication, we chronologically divide the retained time observations into three periods: initialization, validation, and testing. Approximately one-third of the observations are assigned to each period. The endpoints are defined as
+
+\[
+T_1=\left\lfloor\frac{T}{3}\right\rfloor,\qquad T_2=\left\lfloor\frac{2T}{3}\right\rfloor.
+\]
+
+|      For $T=200$, the initialization period contains observations 1--66, validation contains 67--133, and testing contains 134--200. Unlike conventional cross-validation that randomly partitions observations, rolling cross-validation preserves their chronological ordering and ensures that forecasts use only observations available before the time point being predicted.
+
+For VAR-L and VARX-L, we consider ten candidate regularization parameters, $\Lambda=\{\lambda_1,\ldots,\lambda_{10}\}$. For each candidate, we generate one-step-ahead forecasts throughout validation. The first validation observation is predicted using the initialization period. As additional observations become available, the model is refit using the expanded set of observations to predict the subsequent observation.
+
+The validation mean squared forecast error is
+
+\[
+\operatorname{MSFE}_{\text{val}}(\lambda)=\frac{1}{k(T_2-T_1)}\sum_{t=T_1+1}^{T_2}\left\|Y_t-\widehat Y_{t\mid t-1}(\lambda)\right\|_2^2.
+\]
+
+The regularization parameter is selected based on minimizing validation MSFE:
+
+\[
+\widehat\lambda=\underset{\lambda\in\Lambda}{\arg\min}\ \operatorname{MSFE}_{\text{val}}(\lambda)
+\]
+
+The selected parameter is maintained throughout testing, but model coefficients are refit at each forecast origin using the observations available at that time. For example, for $T=200$, observation 134 is predicted using observations 1--133. The model is subsequently refit using observations 1--134 to predict observation 135. This process continues until the final test observation is predicted.
+
+The one-step-ahead forecast for VARX and VARX-L is
+
+\[
+\widehat Y_{t\mid t-1}=\widehat c+\sum_{\ell=1}^{p}\widehat\Phi^{(\ell)}Y_{t-\ell}+\sum_{j=1}^{s}\widehat\beta^{(j)}X_{t-j}
+\]
+
+For VAR and VAR-L, the exogenous contribution is excluded. Since $h=1$ and all exogenous predictors are lagged, the exogenous observations required for each forecast are already available at the forecast origin.
+
+### Forecasting Performance
+
+|      Forecasting performance is evaluated using out-of-sample mean squared forecast error (MSFE), averaged across all endogenous responses. Lower MSFE values indicate better forecasting performance. Since we generate data using known coefficient matrices, we also evaluate an oracle model that uses the true coefficients rather than their estimated counterparts. Because the oracle model's forecast error consists only of the innovations, each of which has a variance of 1, its expected MSFE is 1. The oracle model serves as a benchmark for evaluating how closely our estimated models approach the theoretically optimal forecasting performance.
+
+We also examine forecasting performance relative to a historical sample mean benchmark:
+
+$$
+\operatorname{Relative\ MSFE}=\frac{\operatorname{MSFE}_{\text{model}}}{\operatorname{MSFE}_{\text{mean}}}
+$$
+
+|      A relative MSFE below one indicates that the model performs better than the sample mean, while a value above one indicates that the sample mean provides more accurate forecasts. This benchmark distinguishes forecasting performance relative to irreducible innovation variance from performance relative to a simpler model that does not explicitly account for temporal dependence.
+
+### Forecasting Improvements from Exogenous Information
+
+|      To quantify the predictive benefit of incorporating exogenous information, we calculate the paired percentage reduction in MSFE between VAR-L and VARX-L within each simulation replication $r$:
+
+$$
+G_r=\frac{\operatorname{MSFE}_{\text{VAR-L},r}-\operatorname{MSFE}_{\text{VARX-L},r}}{\operatorname{MSFE}_{\text{VAR-L},r}}\times100
+$$
+
+Positive values favor VARX-L, while negative values favor VAR-L. For each simulation condition, the mean percentage reduction across $R=100$ replications is
+
+$$
+\overline G=\frac{1}{R}\sum_{r=1}^{R}G_r.
+$$
+
+|      Since the two models are evaluated using the same simulated dataset within each replication, this paired comparison examines the predictive benefit of incorporating exogenous information while maintaining regularization in both models. Note that this mean of paired percentage reductions is distinct from the percentage reduction calculated using aggregate mean MSFEs.
+
+In addition to evaluating forecasting performance across all endogenous variables, we calculate the MSFE separately for endogenous variables with at least one nonzero exogenous coefficient. This allows us to examine whether incorporating exogenous information provides greater forecasting improvements for responses directly affected by exogenous variables than for the system as a whole. This metric is only calculated for simulation conditions with nonzero exogenous effects.
+
+We calculate the paired percentage reduction using this subset and compare it with the reduction across all responses. This metric is undefined when no responses receive direct exogenous effects.
+
+### Coefficient Recovery
+
+|      In addition to forecasting performance, we evaluate the ability of regularized models to recover the underlying coefficient structure. Since the true endogenous and exogenous coefficient matrices are known, we can compare estimated coefficients with those used to generate the data.
+
+|      A true positive (TP) occurs when a true nonzero coefficient is estimated to be nonzero, while a false positive (FP) occurs when a true zero coefficient is estimated to be nonzero. The true positive rate (TPR) and false positive rate (FPR) are
+
+$$
+\operatorname{TPR}=\frac{\operatorname{TP}}{\operatorname{TP}+\operatorname{FN}},\qquad
+\operatorname{FPR}=\frac{\operatorname{FP}}{\operatorname{FP}+\operatorname{TN}},
+$$
+
+where FN represents true nonzero coefficients estimated to be zero, and TN represents correctly identified zero coefficients. Ideally, the model achieves a TPR of one and an FPR of zero. For conditions without true nonzero exogenous effects, the exogenous TPR is undefined, so comparisons of exogenous TPR are restricted to conditions containing at least one nonzero coefficient.
+
+|      We also examine the sparsity of estimated coefficient matrices. Estimated sparsity ratios are compared with the true ratios of their respective coefficient structures. Coefficient recovery can also be examined using the Frobenius norm. While TPR and FPR evaluate whether a model identifies the underlying coefficient structure, the Frobenius norm evaluates discrepancies between true and estimated coefficient magnitudes.
+
+### Simulation Replications
+
+|      Each condition is evaluated over $R=100$ replications. All four competing models are fitted to the same simulated dataset within a given replication. For each model and condition, we calculate the mean MSFE, standard deviation and Monte Carlo standard error (MCSE).
+
+## Simulation Results
+
+### Overall Forecasting Performance
+
+We compare the out-of-sample per-variable MSFE of the four models across 22 simulation conditions and 100 replications. Regularization generally improves forecasting performance, particularly under D1 and D2, which contain only 100 retained observations and three endogenous lags. Under D1, unrestricted VAR and VARX achieve mean MSFEs of 8.79 and 13.46, while both regularized models achieve approximately 1.26. Under D2, the corresponding unrestricted MSFEs are 11.57 and 19.97, compared with 1.51 and 1.31 for VAR-L and VARX-L. However, unrestricted VARX outperforms both regularized models under B2 and H2, suggesting that shrinkage may limit forecasting gains in some settings.
+
+![](Plots/01_Overall_MSFE.png){width=100%}
+
+To better distinguish the regularized models, we examine their performance separately. VAR-L and VARX-L achieve similar MSFEs when exogenous effects are absent or weak. The largest improvements from incorporating strong exogenous effects occur under C2, D2, D4, and E2.
+
+![](Plots/07_Regularized_Only.png){width=100%}
+
+### Forecasting Performance Relative to the Sample Mean
+
+The regularized models perform similarly to the historical sample mean under weak endogenous dependence (A1, A3, and A5), but substantially outperform it under several strong-dependence conditions. Under D1 and D2, unrestricted models perform worse than the sample mean, whereas regularized models improve upon it. H1 and H2 achieve particularly low relative MSFEs despite relatively high absolute MSFEs, illustrating that relative performance depends on the benchmark within each condition.
+
+### Influence of Sample Size
+
+Conditions D2, C2, and D4 contain 100, 200, and 400 retained observations, respectively, with three endogenous lags, one exogenous lag, and ten strong exogenous coefficients. Forecasting performance improves for all four models as sample size increases, with substantially greater improvements for unrestricted models. VARX-L achieves the lowest mean MSFE at all three sample sizes and approaches the expected oracle MSFE of one.
+
+![](Plots/02_Sample_Size.png){width=100%}
+
+| Model | $T=100$ (D2) | $T=200$ (C2) | $T=400$ (D4) |
+| --- | ---: | ---: | ---: |
+| VAR | 11.571 | 2.022 | 1.485 |
+| VARX | 19.972 | 1.723 | 1.252 |
+| VAR-L | 1.510 | 1.324 | 1.259 |
+| VARX-L | 1.311 | 1.132 | 1.059 |
+
+: Mean Per-Variable MSFE by Retained Sample Size
+
+### Predictive Benefit of Exogenous Information
+
+We compare the paired percentage reduction in MSFE between VAR-L and VARX-L. When exogenous effects are absent or weak, mean reductions remain below 1% in absolute magnitude. Strong effects yield the largest improvements under C2, D2, D4, and E2 (14.45%, 13.01%, 15.82%, and 10.63%, respectively), compared with 0.68% to 3.66% under A5, A6, B2, F2, and H2.
+
+![](Plots/03_Exogenous_Gain.png){width=100%}
+
+Increasing the number of strong exogenous coefficients from two to ten (A6 to B2) increases the mean reduction from 1.55% to 2.72%. Increasing the endogenous lag order from one to three (B2 to C2) is associated with a larger increase to 14.45%. Increasing the exogenous lag order from one to three (C2 to E2) reduces the improvement to 10.63%, potentially reflecting both increased estimation dimensionality and changes in the timing of exogenous effects.
+
+### Forecasting Gains for Directly Affected Responses
+
+Forecasting improvements are greater among directly affected responses than across all responses in every displayed condition. The largest differences occur under A5 and F2, where only two strong exogenous coefficients are present: system-wide improvements of approximately 3.6% increase to approximately 27% among directly affected responses. Thus, averaging forecasting errors across the entire system may obscure substantial improvements among a small subset of responses.
+
+![](Plots/04_Direct_Exogenous_Gain.png){width=100%}
+
+| Condition | All responses | Directly affected |
+| --- | ---: | ---: |
+| A5 | 3.61 | 27.06 |
+| A6 | 1.55 | 11.43 |
+| B2 | 2.72 | 4.64 |
+| C2 | 14.45 | 25.33 |
+| D2 | 13.01 | 23.51 |
+| D4 | 15.82 | 27.16 |
+| E2 | 10.63 | 19.30 |
+| F2 | 3.66 | 27.09 |
+| H2 | 0.68 | 1.16 |
+
+: Mean Paired MSFE Reduction by Response Group (%)
+
+### Variability in Forecasting Improvements
+
+C2, D2, D4, and E2 generally exhibit positive forecasting improvements across replications. Across D2, C2, and D4, the standard deviation of paired percentage reductions decreases from 3.85 to 2.78 to 1.99 percentage points as sample size increases. In contrast, B2 and H2 exhibit many replications with little or no improvement. The predictive benefit of exogenous information therefore varies across realizations of the same DGP.
+
+![](Plots/05_Variability.png){width=100%}
+
+### Exogenous Coefficient Recovery
+
+We evaluate the ability of VARX-L to identify true nonzero exogenous coefficients using the true positive rate (TPR) and false positive rate (FPR). Recovery generally improves with stronger exogenous effects but also depends on endogenous dynamics. For example, TPR decreases from 89% to 14% between A3 and A4 and from 100% to 84% between A5 and A6. Under A5, FPR is 26.78%, compared with zero under A6.
+
+![](Plots/06_Exogenous_Recovery.png){width=100%}
+
+Across D2, C2, and D4, mean FPR decreases from 27.40% to 16.70% to 9.40% as sample size increases, while mean TPR remains approximately 100%. Increasing the exogenous lag order from one to three (C2 to E2) reduces FPR to 12.00%, although the number of true zero coefficients increases from 10 to 50. A lower FPR therefore does not necessarily indicate fewer false positives in absolute terms. B2 and H2 achieve zero FPR but relatively low TPRs of 53.80% and 18.30%, respectively.
+
+### Endogenous Coefficient Recovery and Sparsity
+
+Increasing the number of nonzero superdiagonals from one to three under F1 and F2 reduces true endogenous sparsity from 90.25% to 81.50%. Under F1, VAR-L achieves a mean endogenous TPR of 47.82% and FPR of 21.84%, despite a low mean MSFE of 1.04. Increasing the cross-variable coefficient magnitude from $\gamma=0.25$ to $\gamma=0.50$ (G1 to G2) increases TPR from 97.74% to 99.38% and FPR from 36.02% to 40.85%, while mean MSFE remains approximately 1.05.
+
+Estimated sparsity ratios are lower than their corresponding true ratios across all displayed conditions. Selecting the regularization parameter based on validation forecast error may therefore produce accurate forecasts without accurately recovering the underlying coefficient structure.
+
+### Influence of Innovation Correlation
+
+We compare B2 and H2 to examine the influence of innovation correlation while maintaining the underlying coefficient matrices. Since marginal innovation variances remain unchanged, the expected oracle MSFE remains one.
+
+| Condition | $c_u$ | Mean MSFE | TPR (%) | FPR (%) |
+| --- | ---: | ---: | ---: | ---: |
+| B2 | 0.0 | 1.3615 | 53.80 | 0.00 |
+| H2 | 0.5 | 1.5001 | 18.30 | 0.00 |
+
+: Influence of Innovation Correlation on VARX-L Forecasting Performance and Exogenous Coefficient Recovery
+
+Introducing innovation correlation increases VARX-L mean MSFE from 1.36 to 1.50 and decreases exogenous TPR from 53.80% to 18.30%, while FPR remains zero. Mean MSFE reduction from incorporating exogenous information decreases from 2.72% to 0.68%. Unrestricted VARX outperforms VARX-L under both conditions; under H2, its mean MSFE is approximately 1.23. 
+
 
 ## Real Data Application
 ### Data and Research Objective
@@ -491,7 +1060,7 @@ knitr::kable(
 
 ## Discussions and Conclusions
 ### Strengths and Limitations for VAR-L and VARX-L
-|    The simulation study and real-data application demonstrate that the relative performance of VAR-L and VARX-L depends on the underlying data structure and the predictive information provided by the exogenous variables. The simulation study demonstrated that(INSERT HERE)
+|    The simulation study and real-data application demonstrate that the relative performance of VAR-L and VARX-L depends on the underlying data structure and the predictive information provided by the exogenous variables. The simulation study demonstrated that regularization is particularly beneficial in high-dimensional settings with limited observations. Incorporating exogenous information generally improves forecasting performance when strong exogenous effects are present, with substantially greater improvements among directly affected endogenous responses. However, improved forecasting performance does not necessarily correspond to accurate recovery of the underlying coefficient structure.
 
 |    The real-data application produced a different pattern. VAR-L achieved lower out-of-sample MSFE than VARX-L at both the one-month and twelve-month forecast horizons. This suggests that the additional economic indicators did not provide sufficient incremental predictive information to improve forecasts of the four demographic unemployment rates. However, this does not imply that the economic indicators are unrelated to unemployment. Their predictive contributions may be weak, delayed, or difficult to identify using the selected lag structure and regularization approach.
 
@@ -503,18 +1072,26 @@ knitr::kable(
 |     In the unemployment application, VAR-L outperformed VARX-L at both forecast horizons, suggesting that the additional economic indicators did not improve predictions. The best penalty structure also depended on the forecast horizon: VAR-L Basic performed best at one month, while VAR-L OwnOther performed best at twelve months. Overall, neither method is always better. The choice depends on the data and the forecasting goal.
 
 ### Limitations
-|     The real-data application involves economic time series that may exhibit nonstationarity, structural breaks, and changing relationships over time. The unemployment rates showed evidence of nonstationarity in levels, while their first differences showed evidence consistent with stationarity. Retaining the unemployment rates in levels preserves the original forecasting objective, but it also means that the model assumptions and potential long-run relationships require careful consideration. In addition, the COVID-19 pandemic may have altered unemployment patterns and relationships among the variables, potentially affecting model estimation and forecasting performance.
+
+|     The simulation study contains several limitations due to computational complexity. Although we examine 22 simulation conditions, the number of endogenous and exogenous variables is held constant, and only a limited set of coefficient and innovation covariance structures is considered. Additionally, we evaluate only the Basic penalty of the VARX-L framework, limiting our ability to draw conclusions regarding the performance of alternative structured penalties. 
+
+|     With regards to the real-data, our application involves an economic time series that may exhibit nonstationarity, structural breaks, and changing relationships over time. The unemployment rates showed evidence of nonstationarity in levels, while their first differences showed evidence consistent with stationarity. Retaining the unemployment rates in levels preserves the original forecasting objective, but it also means that the model assumptions and potential long-run relationships require careful consideration. In addition, the COVID-19 pandemic may have altered unemployment patterns and relationships among the variables, potentially affecting model estimation and forecasting performance.
 
 Also, the computational implementation introduces additional considerations. Standardizing the complete dataset before rolling out-of-sample evaluation can introduce information leakage because future observations influence the scaling parameters used during model fitting. A stricter forecasting procedure would estimate scaling parameters using only the training observations at each forecast origin and then apply those parameters to the corresponding test observations. Consistent evaluation windows and reproducible model-fitting procedures are also necessary to ensure that differences in forecasting performance reflect the methods rather than changes in implementation.
 
 Finally, the true coefficients are unknown in the real-data application. Consequently, differences in estimated coefficients or selected predictors cannot be interpreted as evidence that one method estimates the underlying relationships more accurately. The comparison instead focuses on observable predictive performance, sparsity, and the substantive conclusions suggested by the selected relationships.
 
-
 ### Future Work
-(NEED TO INSERT SIM FUTURE WORK)
-Future analyses on the real data could explore different sets of economic indicators to determine whether other external variables provide useful predictive information. Since the current VARX-L models did not outperform VAR-L, examining other predictors could help identify the conditions under which including exogenous variables improves forecasting performance. Future work could also address the nonstationarity observed in the unemployment series by exploring differenced models or vector error correction models. These approaches could help account for changes over time and potential long-term relationships between unemployment rates. In conclusion, these extensions would provide a more complete understanding of when VAR-L is sufficient and when incorporating external information through VARX-L can improve forecasting performance.
+
+|     As discussed, future simulation studies could examine a wider range of data-generating processes, penalty structures, and forecasting horizons to assess the generalizability of our findings. Future analyses on the real data could explore different sets of economic indicators to determine whether other external variables provide useful predictive information. Since the current VARX-L models did not outperform VAR-L, examining other predictors could help identify the conditions under which including exogenous variables improves forecasting performance. Future work could also address the nonstationarity observed in the unemployment series by exploring differenced models or vector error correction models. These approaches could help account for changes over time and potential long-term relationships between unemployment rates. In conclusion, these extensions would provide a more complete understanding of when VAR-L is sufficient and when incorporating external information through VARX-L can improve forecasting performance.
 
 ## Summary of Contributions
 For the real-data application, Alexis was primarily responsible for preparing and analyzing the unemployment dataset. This included collecting and preprocessing the FRED data, selecting the four unemployment series and seven economic indicators, applying transformations and standardization, and examining stationarity. Alexis also implemented the VAR-L and VARX-L models using BigVAR, evaluated their forecasting performance at the one-month and twelve-month horizons, and conducted sensitivity analysis by expanding the lambda search grid. Alexis also contributed to interpreting the numerical results, comparing the two methods, and writing the report. GitHub contributions include the R scripts and R Markdown files used for data preprocessing, model fitting, forecasting evaluation, and sensitivity analysis for the real data.
 
 Ace was primarily responsible for designing and implementing the simulation study. This included developing the simulation settings, generating data under different levels of endogenous and exogenous signal strength, fitting the regularized VAR and VARX-L models, and evaluating their performance. Ace also conducted the numerical analysis using forecasting and coefficient estimation measures, including MSFE, coefficient estimation error, true positive rate, and false positive rate. Ace also contributed to interpreting the simulation results, writing the report, and preparing the presentation. Relevant GitHub contributions include the simulation code, model fitting scripts, and numerical results.
+
+## References
+
+Basu, S., & Michailidis, G. (2015). Regularized estimation in sparse high-dimensional time series models. *The Annals of Statistics, 43*(4), 1535–1567. https://doi.org/10.1214/15-AOS1315
+
+Nicholson, W. B., Matteson, D. S., & Bien, J. (2017). VARX-L: Structured regularization for large vector autoregressions with exogenous variables. *International Journal of Forecasting, 33*(3), 627–651. https://doi.org/10.1016/j.ijforecast.2017.01.003
