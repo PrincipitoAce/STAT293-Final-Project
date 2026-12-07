@@ -1,0 +1,66 @@
+---
+title: "Horizon Analysis"
+author: "Alexis Fernandes"
+output:
+  pdf_document: default
+---
+```{r}
+source("00_requirements.R")
+source("08_data_loading.R")
+source("09_data_preprocessing.R")
+source("10_func_fit_model.R")
+```
+## Primary Results for Smaller Grid
+
+The following models use the smaller tuning grid, gran = c(25, 10). These results serve as the primary analysis for comparing VAR-L and VARX-L at the 1 month and 12 month forecast horizons.
+```{r}
+r_original <- fit_horizon(
+  h = 1, p = 4, s = 4,
+  gran = c(25, 10)
+)
+
+r_original$table
+
+```
+For the one-month forecast horizon, VAR-L Basic achieved the lowest out-of-sample MSFE, 1.2095, followed by VAR-L OwnOther, 1.2155. Both VAR-L models had lower forecast errors than the VARX-L models, indicating that including exogenous variables did not improve one-month forecasting performance. All four models outperformed the mean benchmark, while only VAR-L Basic slightly outperformed the random walk benchmark. VAR-L Basic also had the highest sparsity among the four models, meaning it retained fewer nonzero coefficients.
+
+The following model provides results for the 12 month forecast horizon.
+```{r}
+r_original_large <- fit_horizon(
+  h = 12, p = 4, s = 4,
+  gran = c(25, 10)
+)
+r_original_large$table
+```
+For the twelve-month forecast horizon, VAR-L OwnOther achieved the lowest out-of-sample MSFE of 6.7678, followed by VARX-L OwnOther, 7.2516. Unlike the one-month results, the OwnOther penalty performed better than the Basic penalty for both model types. However, all four models had relative MSFE values above 1, meaning they did not outperform the mean benchmark. All four models did outperform the random walk benchmark, which predicts future unemployment rates using their most recently observed values, as their relative MSFE values were below 1. VAR-L OwnOther had the highest sparsity, indicating that it retained the fewest nonzero coefficients.VAR-L OwnOther provided the best twelve-month forecasting performance.
+
+
+## Sensitivity Analysis for Larger Grid
+To examine whether the results depend on the tuning grid, we repeat the analysis using a larger grid of gran = c(1000, 20). This allows us to check whether the selected penalty values are constrained by the smaller grid and whether the model rankings change.
+```{r}
+r_expanded <- fit_horizon(
+  h = 1,
+  p = 4,
+  s = 4,
+  gran = c(1000, 20)
+)
+
+r_expanded$table
+```
+Using the expanded lambda grid, VAR-L Basic achieved the lowest out-of-sample MSFE, 1.2324, followed by VAR-L OwnOther 1.2336. Both VAR-L models performed better than the VARX-L models, showing that including exogenous variables did not improve one-month forecasting accuracy. All four models outperformed the mean benchmark, but none outperformed the random walk benchmark, since all relative MSFE values were above 1. Unlike the smaller grid results, none of the selected lambda values were at the lower or upper boundary of the expanded grid. This suggests that the larger grid provided a wider range of penalty values for model selection. VAR-L Basic remained the best-performing model here.
+
+
+```{r}
+r_expanded_large <- fit_horizon(
+  h = 12,
+  p = 4,
+  s = 4,
+  gran = c(1000, 20)
+)
+
+r_expanded_large$table
+```
+With the expanded lambda grid, VAR-L OwnOther achieved the lowest out-of-sample MSFE, 10.6108, followed by VAR-L Basic, 11.3581. Again, both VAR-L models performed better than the VARX-L models, suggesting that including exogenous variables did not improve twelve-month forecasting accuracy. All four models performed worse than both the mean and random walk benchmarks since their relative MSFE values were above 1. None of the selected lambda values were at the lower or upper boundary of the expanded grid. Overall, VAR-L OwnOther remained the best-performing model.
+
+
+
