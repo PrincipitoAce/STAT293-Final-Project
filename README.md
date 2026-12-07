@@ -19,6 +19,7 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 | `10_fit_model.R` | Real-Data |  Fits models to the empirical data |
 | `11_RMD_Simulation.Rmd` | Simulation |  Fits and evaluates model performance for the simulated experiments |
 | `12_RMD_model_evaluation.rmd` | Real-Data |  Evaluates and compares model performance in the empirical application |
+| `21_RMD_SimulationFigures.Rmd` | Simulation |  Creates figures from final report using saved, final results from simulation experiments |
 
 ## Reproducibility Instructions
 
@@ -28,5 +29,6 @@ First, download the zip file for this repository. After extracting your files, u
 source("00_requirements.R")
 rmarkdown::render("11_RMD_Simulation.Rmd") # Simulation experiments
 rmarkdown::render("12_RMD_model_evaluation.rmd") # Real data experiments
+rmarkdown::render("21_RMD_SimulationFigures.Rmd") # Simulation experiments
 ```
 
