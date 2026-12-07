@@ -21,6 +21,12 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 | `12_RMD_model_evaluation.rmd` | Real-Data |  Evaluates and compares model performance in the empirical application |
 | `13_RMD_preCOVIDanalysis.rmd` | Real-Data | Fits the model for data prior to COVID as a sensitivity analysis |
 | `21_RMD_SimulationFigures.Rmd` | Simulation |  Creates figures from final report using saved, final results from simulation experiments |
+| `Final_Simulation_Results` | Simulation |  Contains the numerical results from the final simulation experiments, including forecasting performance metrics, replication results, and aggregated summaries across simulation conditions |
+| `Papers` |  |  Contains research articles related to the final project's methodology |
+| `Plots` |  |  Contains the figures and visualizations generated to evaluate and compare model forecasting performance across simulation conditions and support the final report |
+| `Final_Report.Rmd` |  |  Final report RMarkdown file |
+| `Final_Report.pdf` |  |  Final report PDF file |
+
 
 ## Reproducibility Instructions
 
