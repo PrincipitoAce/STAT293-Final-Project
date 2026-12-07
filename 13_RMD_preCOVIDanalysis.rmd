@@ -1,0 +1,234 @@
+---
+title: "Pre-COVID Analysis"
+author: "Alexis Fernandes"
+output:
+  pdf_document: default
+---
+
+
+```{r}
+source("00_requirements.R")
+source("08_data_loading.R")
+source("09_data_preprocessing.R")
+```
+This analysis examines whether the forecasting results change when the sample is restricted to the period before the COVID-19 pandemic. The full-sample analysis includes the pandemic and its effects on unemployment and economic conditions. Restricting the sample allows us to examine whether the relative performance of VAR-L and VARX-L differs during a period without the major economic disruptions associated with COVID-19. The pre-COVID sample includes observations before March 2020. I repeat the analysis using the same models, lag orders, rolling cross-validation procedure, and smaller lambda grid used for the primary results. This makes the results more directly comparable to the primary analysis.
+
+## Restrict sample to pre covid period
+```{r}
+model_data_pre_covid <- model_data %>%
+  dplyr::filter(date < as.Date("2020-03-01"))
+```
+
+The sample ends in February 2020. Restricting the data before standardization ensures that the means and standard deviations used to scale the variables are calculated using only pre-COVID observations.
+
+
+## Recreate endogenous and exogenous matrices 
+```{r}
+## Recreate endogenous and exogenous matrices
+
+# Four unemployment rates
+Y <- as.matrix(
+  model_data_pre_covid[, c(
+    "asian", "black", "hispanic", "white"
+  )]
+)
+
+# Seven exogenous economic predictors
+X <- as.matrix(
+  model_data_pre_covid[, c(
+    "epu", "cpi", "fed_funds", "labor_force",
+    "payrolls", "job_openings", "consumer_sentiment"
+  )]
+)
+```
+
+
+## Standardize variables
+```{r}
+## Standardize variables using pre-COVID observations
+Y <- scale(Y)
+X <- scale(X)
+```
+
+## Combine endogenous and exogenous variables
+```{r}
+## Combine endogenous and exogenous variables
+
+YZ <- cbind(Y, X)
+
+# Check dimensions
+dim(Y)
+dim(X)
+dim(YZ)
+```
+
+
+
+## Recalculate rolling cross-validation settings
+```{r}
+T <- nrow(Y)
+
+T1 <- floor(T / 3)
+T2 <- floor(2 * T / 3)
+
+cat("T:", T, "\n")
+cat("T1:", T1, "\n")
+cat("T2:", T2, "\n")
+```
+
+
+
+## Define primary model settings
+```{r}
+p_lag <- 4
+s_lag <- 4
+h <- 1
+
+VARX_spec <- list(
+  k = ncol(Y),
+  s = s_lag
+)
+```
+
+
+
+## Define model-fitting function 
+```{r}
+## this is the same function as in 10_func_fit_mode.R, but I'm rewriting it here with a different name
+covidfit_horizon <- function(h, p = 4, s = 4,
+                        gran = c(25, 10)) {
+  
+  k <- ncol(Y)
+  m <- ncol(YZ) - k
+  
+  fit <- function(data, struct, varx = NULL) {
+    
+    args <- list(
+      Y = data,
+      p = p,
+      struct = struct,
+      gran = gran,
+      h = h,
+      cv = "Rolling",
+      T1 = T1,
+      T2 = T2,
+      verbose = FALSE
+    )
+    
+    if (!is.null(varx)) {
+      args$VARX <- varx
+    }
+    
+    cv.BigVAR(do.call(constructModel, args))
+  }
+  
+   ## Fit four models
+  
+  fits <- list(
+    "VAR-L Basic" = fit(Y, "Basic"),
+    
+    "VAR-L OwnOther" = fit(Y, "OwnOther"),
+    
+    "VARX-L Basic" = fit(
+      YZ, "Basic",
+      list(k = k, s = s)
+    ),
+    
+    "VARX-L OwnOther" = fit(
+      YZ, "OwnOther",
+      list(k = k, s = s)
+    )
+  )
+  
+  
+  ## Check coefficient dimensions
+  
+  stopifnot(
+    ncol(fits[["VAR-L Basic"]]@betaPred) - 1 == k * p,
+    
+    ncol(fits[["VARX-L Basic"]]@betaPred) - 1 ==
+      k * p + m * s
+  )
+  
+  
+  ##Create evaluation table
+  
+  table <- do.call(rbind, lapply(names(fits), function(nm) {
+    
+    r <- fits[[nm]]
+    
+    data.frame(
+      Lags_Y = p,
+      Lags_X = if (grepl("VARX", nm)) s else 0,
+      Horizon = h,
+      Model = nm,
+      Lambda = r@OptimalLambda,
+      OOS_MSFE = mean(r@OOSMSFE),
+      Rel_to_Mean = mean(r@OOSMSFE) / mean(r@MeanMSFE),
+      Rel_to_RW = mean(r@OOSMSFE) / mean(r@RWMSFE),
+      Sparsity = mean(r@betaPred[, -1] == 0),
+      At_Lower_Edge =
+        r@OptimalLambda <= min(r@LambdaGrid) * 1.001,
+      At_Upper_Edge =
+        r@OptimalLambda >= max(r@LambdaGrid) / 1.001
+    )
+  }))
+  
+  
+  ## Comparing OOS forecast errors 
+  
+  d <- fits[["VAR-L Basic"]]@OOSMSFE -
+    fits[["VARX-L Basic"]]@OOSMSFE
+  
+  gap <- data.frame(
+    Lags_Y = p,
+    Lags_X = s,
+    Horizon = h,
+    Gap = mean(d),
+    SE = sd(d) / sqrt(length(d))
+  )
+  
+  
+  return(list(
+    table = table,
+    gap = gap,
+    fits = fits
+  ))
+}
+```
+
+
+
+## Fit the primary models
+```{r}
+pre_covid_results <- covidfit_horizon(
+  h = 1,
+  p = p_lag,
+  s = s_lag,
+  gran = c(25, 10)
+)
+```
+
+```{r}
+pre_covid_results_h12 <- covidfit_horizon(
+  h = 12,
+  p = p_lag,
+  s = s_lag,
+  gran = c(25, 10)
+)
+```
+
+
+##Display results
+
+```{r}
+cat("\nPre-COVID Results: h = 1\n")
+print(pre_covid_results$table)
+
+cat("\nPre-COVID Results: h = 12\n")
+print(pre_covid_results_h12$table)
+```s
+VARX-L OwnOther had the lowest forecast error 0.0934, meaning it performed slightly better than VAR-L OwnOther 0.0957. This time, including the economic predictors helped VARX-L achieve the best result, although the improvement was small. The OwnOther penalty also performed better than the Basic penalty for both model types. All four models beat the mean and random walk benchmarks. However, all selected the lowest lambda in the grid, so the results should be interpreted with some caution.
+
+For the 12 month horizon, VARX-L OwnOther had the lowest forecast error 0.6271, with VARX-L Basic close behind 0.6662. This is different from the one-month results, where the models performed more similarly. At twelve months, including the economic predictors seemed to help more. VARX-L OwnOther was also the only model to slightly beat the random walk benchmark. All four models still selected the lowest lambda in the grid, so it is possible that a smaller penalty could improve their performance further.
+
