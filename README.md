@@ -1,5 +1,5 @@
 # STAT293 Final Project: Time Series Models with Exogenous Effects
-A final project repository for STAT293: Methods in Applied Statistics at UC Riverside for Fall 2026.
+A final project repository for STAT293: Methods in Applied Statistics at UC Riverside for Fall 2026. 
 
 ## File Descriptions
 
@@ -32,3 +32,4 @@ rmarkdown::render("12_RMD_model_evaluation.rmd") # Real data experiments
 rmarkdown::render("21_RMD_SimulationFigures.Rmd") # Figures for simulation experiments
 ```
 
+Simulations take approximately 5 to 6 hours to run. Progress can be tracked via the Simulation_Results folder which stores each replication's output as .rds files. 
