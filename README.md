@@ -16,7 +16,7 @@ A final project repository for STAT293: Methods in Applied Statistics at UC Rive
 | `07_func_ResultsCleaningandSaving.R` | Simulation | Functions for summarizing, organizing, and saving simulation results |
 | `08_data_loading.R` | Real-Data | Loads data for the empirical application |
 | `09_data_preprocessing.R` | Real-Data |  Cleans and preprocesses data for the empirical application |
-| `10_fit_model.R` | Real-Data |  Fits models to the empirical data |
+| `10_func_fit_model.R` | Real-Data |  Fits models to the empirical data |
 | `11_RMD_Simulation.Rmd` | Simulation |  Fits and evaluates model performance for the simulated experiments |
 | `12_RMD_model_evaluation.rmd` | Real-Data |  Evaluates and compares model performance in the empirical application |
 | `21_RMD_SimulationFigures.Rmd` | Simulation |  Creates figures from final report using saved, final results from simulation experiments |
