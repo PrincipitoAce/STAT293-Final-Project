@@ -1,0 +1,738 @@
+---
+title: "Full VAR/VARX/VARL/VARXL Simulation"
+author: "Ace I. Mejia-Sanchez"
+date: "2026-12-6"
+output:
+  html_document:
+    toc: true
+    number_sections: true
+params:
+  n_rep: 100
+  max_hours: .inf
+  n_lambda: 10
+  grid_depth: 25
+  seed: 92507
+  selection_tol: 0.000001
+  mode: "Full"
+  results_dir: "Simulation_Results"
+  analysis_only: false
+---
+#  Load libraries and function files
+
+```{r}
+library(BigVAR)
+library(dplyr)
+library(ggplot2)
+knitr::opts_chunk$set(echo = TRUE, fig.width = 11, fig.height = 5)
+```
+
+```{r}
+# Loading function files
+function_files <- c(
+  "01_funct_EndogenousCoefficientMatrix.R",
+  "02_func_CompanionRadius.R",
+  "03_func_ExogenousCoefficientMatrix.R",
+  "04_func_GeneratingSimData.R",
+  "05_func_MethodImplementation.R",
+  "06_func_ModelEvaluation.R",
+  "07_func_ResultsCleaningandSaving.R")
+
+# Check that all required scripts exist before importing them
+missing_files <- function_files[!file.exists(function_files)]
+if (length(missing_files) > 0) {
+  stop("Missing function files: ", paste(missing_files, collapse = ", "))
+}
+
+# Import the function definitions into the current analysis environment
+for (function_file in function_files) {
+  source(function_file, local = TRUE)
+}
+```
+
+# Fixed simulation parameters
+
+```{r}
+# Nicholson et al. (VARX-L paper) notation: k endogenous series, m exogenous series,
+# p endogenous lags, s exogenous lags, T retained time observations
+k <- 20L
+m <- 1L
+burn_in <- 200L
+phi_x <- 0.4
+n_rep <- as.integer(params$n_rep)
+grid <- c(params$grid_depth, params$n_lambda)
+stopifnot(n_rep >= 1, params$max_hours > 0, params$n_lambda >= 2)
+```
+
+# Experimental conditions
+
+```{r}
+# First 16 conditions in order: A1–A6, B1–B2, C1–C2, D1–D4, E1–E2
+conditions <- data.frame(
+  # Condition identifiers, grouped by experiment
+  id = c(
+    paste0("A", 1:6),
+    paste0("B", 1:2),
+    paste0("C", 1:2),
+    paste0("D", 1:4),
+    paste0("E", 1:2)
+  ),
+  # Experiment names and the number of conditions in each experiment
+  experiment = rep(
+    c("Baseline", "More effects", "Endogenous lags",
+      "Sample size", "Exogenous lags"),
+    c(6, 2, 2, 4, 2)
+  ),
+  # Target spectral radius: weak = 0.2, strong = 0.8
+  # Only the baseline varies dependence strength
+  rho = c(rep(c(.2, .8), 3), rep(.8, 10)),
+  # Individual exogenous coefficient magnitudes
+  strength = c(
+    rep(c("None", "Weak", "Strong"), each = 2),  # A
+    "Weak", "Strong",                            # B
+    rep(c("None", "Strong"), 4)                  # C, D, E
+  ),
+  # Number of true nonzero exogenous coefficients
+  nonzero_beta = c(
+    0, 0, 2, 2, 2, 2,   # A: original baseline
+    10, 10,             # B: more exogenous effects
+    0, 10,              # C: endogenous lag order
+    0, 10, 0, 10,       # D: sample size
+    0, 10               # E: exogenous lag order
+  ),
+  # Number of retained observations (after burn-in)
+  T = c(
+    rep(200, 10),       # A, B, C
+    100, 100, 400, 400, # D
+    200, 200            # E
+  ),
+  # Lag orders: p for endogenous, s for exogenous
+  p = c(rep(1, 8), rep(3, 8)),
+  s = c(rep(1, 14), 3, 3),
+  # Dimensions are fixed across all conditions
+  k = k,
+  m = m
+)
+# Adding six targeted conditions for experiments F, G, H for
+# endogenous sparsity, entrywise endo signal, and innovation cov matrix
+conditions <- as_tibble(conditions) %>%
+  mutate(bands = 1L, gamma = rho / 4, c_u = 0)
+
+F1 <- conditions %>% filter(id == "A1") %>%
+  mutate(id = "F1", experiment = "Endogenous sparsity", bands = 3L)
+F2 <- conditions %>% filter(id == "A5") %>%
+  mutate(id = "F2", experiment = "Endogenous sparsity", bands = 3L)
+G1 <- conditions %>% filter(id == "A1") %>%
+  mutate(id = "G1", experiment = "Entrywise signal", gamma = 0.25)
+G2 <- conditions %>% filter(id == "A1") %>%
+  mutate(id = "G2", experiment = "Entrywise signal", gamma = 0.50)
+H1 <- conditions %>% filter(id == "A2") %>%
+  mutate(id = "H1", experiment = "Innovation covariance", c_u = 0.5)
+H2 <- conditions %>% filter(id == "B2") %>%
+  mutate(id = "H2", experiment = "Innovation covariance", c_u = 0.5)
+
+conditions <- bind_rows(conditions, F1, F2, G1, G2, H1, H2)
+
+# gamma is the actual off-diagonal value for p=1; for p=3 it is
+# the reference value before distributing and calibrating lag weights
+# Counting candidate predictors per equation (excluding the intercept)
+conditions$predictors <- with(conditions, k * p + m * s)
+
+# Count all possible slope coeffs across the k response equations
+conditions$slopes <- with(conditions, k * predictors)
+
+# The first max(p, s) observations are used to construct lagged predictors
+conditions$usable <- with(conditions, T - pmax(p, s))
+
+############ ROLLING CV PREP
+# Divide each time series into initialization, validation, and test periods.
+conditions$T1 <- floor(conditions$T / 3)
+conditions$T2 <- floor(2 * conditions$T / 3)
+
+# Num of lagged response observations available at initialization
+conditions$initial_train <- conditions$T1 - pmax(conditions$p, conditions$s)
+
+# RQs corresponding to each experiment
+questions <- data.frame(
+  Experiment = c("A. Original baseline", "B. Exogenous effects", "C. Endogenous lag order",
+    "D. Sample size", "E. Exogenous lag order"),
+  Conditions = c(6, 2, 2, 4, 2),
+  Question = c("Do the original results stay similar when we repeat the simulation?",
+             "Does adding more true exogenous effects help VARX forecast?",
+             "Does regularization help when more past endogenous values are used?",
+             "How does having more or less data affect the models?",
+             "Can VARX learn and use exogenous effects from further in the past?"))
+
+questions <- bind_rows(questions, data.frame(
+  Experiment = c("F. Endogenous sparsity", "G. Entrywise signal", "H. Innovation covariance"),
+  Conditions = c(2, 2, 2),
+  Question = c("Does having more true endogenous relationships affect estimation?",
+               "Are larger true coefficients easier to recover?",
+               "How do correlated shocks affect the models?")))
+
+# Making sure we have 22 conditions
+stopifnot(nrow(conditions) == 22)
+```
+
+```{r condition-tables, purl=FALSE}
+knitr::kable(questions, caption = "Research questions")
+knitr::kable(conditions, caption = "All simulation conditions")
+```
+
+The A conditions replicate the original data-generating process (DGP), B changes the count of effects, C changes endogenous lag order, D changes sample size at p=3, and E changes exogenous lag order. E1 has zero true exogenous effects at every lag: its true data-generating process is the same as C1, but its fitted VARX candidate lag order is larger. Experiments B–E and H use strong endogenous dependence; F and G use weak dependence. The design is not a full factorial and does not identify every interaction, the goal was to examine the overall impact of exogenous effects and the VARX-L structure. 
+
+# True parameters
+
+```{r}
+#### TRUE PARAMETERS
+# Calculating once since DGP parameters remain fixed across replications within each simulation condition
+
+truth <- lapply(seq_len(nrow(conditions)), function(i) {
+  # Extract parameters for current simulation condition
+  a <- conditions[i, ]
+  
+  #### Constructing true coefficient matrices
+  # Endogenous coefficient matrices
+  Phi <- make_Phi(k, a$p, a$rho, a$bands, a$gamma)
+  # Exogenous coefficient matrices
+  beta <- make_beta(k, a$s, a$strength, a$nonzero_beta)
+
+
+  #### Verifying stability
+  # Calculate companion spectral radius
+  rad <- companion_radius(Phi)
+  # Calculate difference between computed and target radius
+  radius_difference <- abs(rad - a$rho)
+
+  # Verify that radius is finite, below 1, and sufficiently
+  # close to the target spectral radius
+  if (!is.finite(rad) || rad >= 1 || radius_difference >= 1e-3) {
+    stop(sprintf(
+      "Condition %s: target radius %.6f, computed radius %.6f",
+      a$id, a$rho, rad
+    ))
+  }
+
+  #### Verifying exogenous coefficient matrices
+  # Combine exogenous coefficients across all lags
+  beta_vector <- unlist(beta)
+  # Count nonzero exogenous coefficients
+  num_nonzero_beta <- sum(beta_vector != 0)
+  # Verify intended number of nonzero exogenous coefficients
+  stopifnot(num_nonzero_beta == a$nonzero_beta)
+
+  #### Constructing innovation covariance matrix
+  # Calc correlations at each diagonal distance
+  correlations <- a$c_u ^ (0:(k - 1))
+  # Construct Toeplitz covariance matrix
+  # Sigma_u[i,j] = c_u^abs(i-j)
+  # When c_u = 0, Sigma_u is the identity matrix
+  Sigma_u <- toeplitz(correlations)
+  # Calculate eigenvalues of innovation covariance matrix
+  eigenvalues <- eigen(Sigma_u, symmetric = TRUE)$values
+  # Verify positive definiteness
+  stopifnot(all(eigenvalues > 0))
+
+  #### Storing true parameters for current condition
+  return(list(
+    Phi = Phi,
+    beta = beta,
+    radius = rad,
+    Sigma_u = Sigma_u
+  ))
+})
+```
+
+# Verify true parameters and stationarity
+
+```{r}
+#### Examining properties of true DGP parameters
+
+# Initialize list for storing diagnostics for each condition
+true_checks <- list()
+
+# Loop over simulation conditions
+for (i in seq_len(nrow(conditions))) {
+
+  # Extract simulation settings and true DGP parameters
+  a <- conditions[i, ]
+  tr <- truth[[i]]
+
+  #### Examining endogenous coefficient sparsity
+
+  # Count actual nonzero endogenous coefficients
+  n_phi <- sum(unlist(tr$Phi) != 0)
+  # Expected num of own-variable coefficients per lag
+  own_coeffs <- k
+  # Expected num of cross-variable coefficients per lag
+  cross_coeffs <- sum(k - seq_len(a$bands))
+  # Expected total num of nonzero coefficients across lags
+  expected_n_phi <- a$p * (own_coeffs + cross_coeffs)
+  # Verify actual and expected counts agree
+  stopifnot(n_phi == expected_n_phi)
+  # Total number of possible endogenous coefficients
+  total_phi <- k * k * a$p
+  # Proportion of endogenous coefficients equal to zero
+  Phi_sparsity <- 1 - n_phi / total_phi
+
+
+  #### Examining exogenous coefficients
+  # Count nonzero exogenous coefficients across lags
+  n_beta <- sum(unlist(tr$beta) != 0)
+
+
+  #### Examining spectral density
+  # Initialize spectral density eigenvalue extremes
+  spectral_min <- NA_real_
+  spectral_max <- NA_real_
+
+  # Calculate spectral density only for conditions 
+  # without nonzero exogenous effects (pure VAR DGPs)
+  if (a$nonzero_beta == 0) {
+
+    # Construct grid of 121 equally spaced frequencies
+    frequencies <- seq(-pi, pi, length.out = 121)
+
+    # Initialize vectors for storing minimum and maximum
+    # spectral density eigenvalues at each frequency
+    min_values <- numeric(length(frequencies))
+    max_values <- numeric(length(frequencies))
+
+
+    # Loop over frequencies
+    for (f in seq_along(frequencies)) {
+      # Extract current frequency
+      theta <- frequencies[f]
+
+      #### Constructing autoregressive polynomial
+      # Initialize complex-valued identity matrix
+      polynomial <- diag(k) + 0i
+
+      # Subtract frequency-adjusted coefficients at each lag
+      for (ell in seq_len(a$p)) {
+        # Extract true endogenous coefficient matrix
+        Phi_l <- tr$Phi[[ell]]
+        # Calculate complex frequency multiplier
+        frequency_multiplier <- exp(-1i * ell * theta)
+        # Calculate frequency-adjusted coefficient matrix
+        lag_term <- Phi_l * frequency_multiplier
+        # Subtract lag contribution from polynomial
+        polynomial <- polynomial - lag_term
+      }
+
+
+      #### Calculating spectral density matrix
+      # Calculate transfer function (inverse of polynomial)
+      H <- solve(polynomial)
+      # Calculate conjugate transpose of transfer function
+      H_star <- Conj(t(H))
+      # Calculate spectral density matrix at current frequency
+      density <- H %*% tr$Sigma_u %*% H_star / (2*pi)
+
+      #### Calculating spectral density eigenvalues
+      # Calculate eigenvalues of spectral density matrix
+      eigenvalues <- eigen(density, only.values = TRUE)$values
+      # Extract real components of eigenvalues
+      ev <- Re(eigenvalues)
+      # Store smallest and largest eigenvalues at this frequency
+      min_values[f] <- min(ev)
+      max_values[f] <- max(ev)
+    }
+
+    # Identify overall minimum and maximum eigenvalues
+    # across all evaluated frequencies
+    spectral_min <- min(min_values)
+    spectral_max <- max(max_values)
+  }
+
+
+  #### Storing diagnostics for current condition
+  true_checks[[i]] <- tibble(
+    id = a$id,
+    radius = tr$radius,
+    Phi_nonzero = n_phi,
+    beta_nonzero = n_beta,
+    Phi_sparsity = Phi_sparsity,
+    M_fy = spectral_max,
+    m_fy = spectral_min
+  )
+}
+
+# Combine diagnostic results across simulation conditions
+true_checks <- bind_rows(true_checks)
+```
+
+```{r, purl=FALSE}
+knitr::kable(true_checks, digits = 4)
+```
+
+# Define estimation methods
+
+```{r}
+models <- tibble(
+  model = c("VAR", "VARX", "VAR-L", "VARX-L"),
+  penalty = c("OLS", "OLS", "Basic", "Basic"),
+  include_x = c(FALSE, TRUE, FALSE, TRUE))
+```
+
+# Establish results directory and retrieve existing fits
+
+```{r}
+# All settings that affect the results in the checkpoint directory are included
+# Changing only n_rep, mode, or runtime does not invalidate earlier fits
+cache_key <- paste("v1_22", params$seed, params$grid_depth,
+                   params$n_lambda, params$selection_tol,
+                   packageVersion("BigVAR"), sep = "_")
+output_dir <- file.path(params$results_dir, cache_key)
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Use the same full condition table for both files
+mini_ids <- c("A1", "A6", "B2", "D2", "D4", "E2", "F2", "H2")
+active_conditions <- conditions
+if (params$mode == "Mini") {
+  active_conditions <- filter(conditions, id %in% mini_ids)
+}
+write.csv(conditions, file.path(output_dir, "Conditions.csv"), row.names = FALSE)
+write.csv(true_checks, file.path(output_dir, "True_Parameter_Checks.csv"), row.names = FALSE)
+
+# Saved results are read only once, then we append each new result in memory 
+# The individual RDS files are the authoritative checkpoints
+checkpoint_files <- list.files(output_dir, pattern = "^fit_.*[.]rds$", full.names = TRUE)
+saved <- lapply(checkpoint_files, readRDS)
+results <- bind_rows(saved)
+```
+
+
+# Run simulation experiment
+
+Each replication uses the same random shocks across conditions. The true DGP parameters are fixed within each condition, but the random shocks change across replications. Each simulated dataset is used to fit all four models.
+
+```{r}
+#### Initializing simulation
+# Record start time and initialize stopping indicator
+start_time <- Sys.time()
+stop_now <- FALSE
+
+# If analysis_only = TRUE, skip fitting and use saved results
+if (!isTRUE(params$analysis_only)) {
+
+  #### Loop over replications
+  for (r in seq_len(n_rep)) {
+
+    # Set replication-specific seed and generate random shocks
+    rep_seed <- params$seed + r - 1
+    shocks <- make_shocks(rep_seed, k, burn_in, phi_x)
+
+    #### Loop over simulation conditions
+    for (i in seq_len(nrow(active_conditions))) {
+
+      # Extract simulation settings and corresponding true parameters
+      a <- active_conditions[i, ]
+      condition_index <- match(a$id, conditions$id)
+      true_parameters <- truth[[condition_index]]
+      # Generate 1 dataset for current replication and condition
+      sim <- simulate_one(a, true_parameters, shocks)
+
+      #### Loop over estimation methods
+      for (j in seq_len(nrow(models))) {
+        estimator <- models[j, ]
+
+        #### Checking for previously completed fits
+        # Identify fit by condition, replication, and model
+        fit_id <- sprintf("%s_Rep%03d_%s", a$id, r, estimator$model)
+        checkpoint_name <- paste0("fit_", fit_id, ".rds")
+        checkpoint <- file.path(output_dir, checkpoint_name)
+
+        # Skip completed fits (including rank deficient OLS fits)
+        # Retry fits that previously returned an error
+        if (file.exists(checkpoint)) {
+          previous <- readRDS(checkpoint)
+          previous_error <- grepl("^Error:", previous$status)
+          if (!previous_error) {
+            next
+          }
+        }
+
+        # Check elapsed time before fitting next model
+        elapsed <- difftime(Sys.time(), start_time, units = "hours")
+        if (as.numeric(elapsed) >= params$max_hours) {
+          stop_now <- TRUE
+          break
+        }
+
+        #### Fitting and evaluating model
+        message("Fitting ", fit_id)
+        fit_start <- Sys.time()
+
+        # Catch model errors without stopping the entire simulation
+        row <- tryCatch({
+          # Fit model to simulated data
+          fit <- fit_model(sim, a, estimator$penalty, estimator$include_x)
+          # Calc forecasting and coeff recovery metrics
+          metrics <- score(fit, sim, a, estimator$include_x)
+
+          # OLS does not perform variable selection
+          if (estimator$penalty == "OLS") {
+            selection_metrics <- c(
+              "TPR", "FPR", "Phi_TPR", "Phi_FPR",
+              "beta_TPR", "beta_FPR", "beta_selected", "beta_rows_selected")
+            metrics[selection_metrics] <- NA_real_
+          }
+
+          # Store simulation settings, model, replication, and metrics
+          fit_info <- tibble(replication = r, status = fit$status)
+          metric_table <- as_tibble(as.list(metrics))
+          bind_cols(a, estimator, fit_info, metric_table)
+
+        }, error = function(e) {
+          # Record error and store NA performance metrics
+          fit <- list(status = paste("Error:", conditionMessage(e)))
+          metrics <- score(fit, sim, a, estimator$include_x)
+          fit_info <- tibble(replication = r, status = fit$status)
+          metric_table <- as_tibble(as.list(metrics))
+          bind_cols(a, estimator, fit_info, metric_table)
+        })
+
+        #### Saving results for current fit
+        # Calc fitting time (seconds) and store fit identifier
+        fit_time <- difftime(Sys.time(), fit_start, units = "secs")
+        row$seconds <- as.numeric(fit_time)
+        row$fit_id <- fit_id
+
+        # Save to temporary file before replacing checkpoint
+        temp <- paste0(checkpoint, ".tmp")
+        saveRDS(row, temp)
+        if (file.exists(checkpoint)) {
+          unlink(checkpoint)
+        }
+        stopifnot(file.rename(temp, checkpoint))
+
+        # Remove previous result if retrying the same fit
+        if (nrow(results) > 0) {
+          results <- filter(results, fit_id != row$fit_id)
+        }
+
+        # Append new results and update CSV files
+        results <- bind_rows(results, row)
+        write_snapshots(results)
+
+        # Display fitting status and runtime
+        message("Saved ", fit_id, " | ", row$status,
+                " | ", round(row$seconds, 2), " seconds")
+      }
+
+      # Stop condition loop if time limit reached
+      if (stop_now) break
+    }
+
+    # Stop replication loop if time limit reached
+    if (stop_now) break
+  }
+}
+```
+
+# Summarizing simulation results
+
+```{r}
+# Check that simulation results are available
+if (nrow(results) == 0) {
+  stop("No saved fits yet. Run the simulation first.")
+}
+
+# Calc summary statistics and save CSV files
+summary_results <- write_snapshots(results)
+knitr::kable(summary_results, digits = 3)
+
+#### Saving CSVs for presentation figures
+# Use a fixed project-relative folder (independent of BigVAR version)
+# Only export when all 100 replications have been attempted for all models
+# Rank deficient OLS fits are allowed; unexpected fitting errors are not
+if (params$mode == "Full" && n_rep == 100L) {
+  expected_fits <- nrow(conditions) * nrow(models) * n_rep
+  final_results <- results
+  fit_keys <- final_results[c("id", "model", "replication")]
+  valid_status <- final_results$status == "OK" |
+    (final_results$penalty == "OLS" &
+       grepl("^Rank deficient OLS", final_results$status))
+
+  if (nrow(final_results) == expected_fits &&
+      !anyDuplicated(fit_keys) &&
+      all(final_results$id %in% conditions$id) &&
+      all(final_results$model %in% models$model) &&
+      all(final_results$replication %in% seq_len(n_rep)) &&
+      all(valid_status)) {
+    final_results_dir <- "Final_Simulation_Results"
+    dir.create(final_results_dir, recursive = TRUE, showWarnings = FALSE)
+
+    write.csv(final_results,
+              file.path(final_results_dir, "Current_Results.csv"),
+              row.names = FALSE)
+    write.csv(summary_results,
+              file.path(final_results_dir, "Current_Summary.csv"),
+              row.names = FALSE)
+  } else {
+    message("Final CSVs not updated: full experiment not complete.")
+  }
+}
+```
+
+# Analyze completed fits
+
+Paired comparisons use successful fits from the same condition and replication. SD measures variability across replications, while MCSE measures precision of the mean. Directly unaffected responses can still be indirectly affected by the exogenous variable.
+
+## Forecasting improvements from exogenous information
+
+```{r}
+# Keep successful fits only for model comparisons
+successful_results <- filter(results, status == "OK")
+
+# Extract forecast metrics for models without exo effects
+left <- successful_results %>%
+  filter(!include_x) %>%
+  select(id, replication, penalty, MSFE, MSFE_direct, MSFE_other)
+
+# Extract forecast metrics for models with exo effects
+right <- successful_results %>%
+  filter(include_x) %>%
+  select(id, replication, penalty, MSFE, MSFE_direct, MSFE_other)
+
+# Match VAR and VARX fits by condition, replication, and penalty
+pairs <- inner_join(left, right,
+                    by = c("id", "replication", "penalty"),
+                    suffix = c("_VAR", "_VARX"))
+
+# Calc absolute and percent MSFE reduction within each replication
+pairs$delta <- pairs$MSFE_VAR - pairs$MSFE_VARX
+pairs$percent <- 100 * pairs$delta / pairs$MSFE_VAR
+
+# Calc improvement for responses with and without direct exo effects
+pairs$delta_direct <- pairs$MSFE_direct_VAR - pairs$MSFE_direct_VARX
+pairs$delta_other <- pairs$MSFE_other_VAR - pairs$MSFE_other_VARX
+
+# Summarize paired forecasting improvements across replications
+paired_summary <- pairs %>%
+  group_by(id, penalty) %>%
+  summarise(
+    n_pairs = n(),
+    mean_delta = mean(delta),
+    sd_delta = sd_na(delta),
+    MCSE = sd_delta / sqrt(n_pairs),
+    mean_percent = mean(percent),
+    mean_direct = mean_na(delta_direct),
+    mean_other = mean_na(delta_other),
+    win_rate = mean(delta > 0),
+    .groups = "drop")
+
+knitr::kable(paired_summary, digits = 3)
+```
+
+## Forecasting improvements from regularization
+
+```{r}
+# Extracting MSFE for successful OLS fits
+ols <- successful_results %>%
+  filter(penalty == "OLS") %>%
+  select(id, replication, include_x, OLS_MSFE = MSFE)
+
+# Extracting successful LASSO fits
+regularized <- filter(successful_results, penalty == "Basic")
+
+# Match OLS and LASSO fits with the same exo predictor specification
+reg_pairs <- inner_join(regularized, ols,
+                        by = c("id", "replication", "include_x"))
+
+# Calc absolute MSFE reduction from regularization
+reg_pairs$gain <- reg_pairs$OLS_MSFE - reg_pairs$MSFE
+
+# Summarizing regularization improvements across replications
+reg_summary <- reg_pairs %>%
+  group_by(id, model) %>%
+  summarise(
+    n_pairs = n(),
+    mean_gain = mean(gain),
+    sd_gain = sd_na(gain),
+    MCSE = sd_gain / sqrt(n_pairs),
+    .groups = "drop")
+
+knitr::kable(reg_summary, digits = 3)
+```
+
+## Comparing experimental conditions
+
+```{r}
+# Specifying matched conditions for each extension
+contrast_grid <- tibble(
+  base = c("A4", "A6", "A2", "B2", "C1", "C2", "C1", "C2", "C1", "C2",
+           "A1", "A5", "A1", "A1", "A2", "B2"),
+  extension = c("B1", "B2", "C1", "C2", "D1", "D2", "D3", "D4", "E1", "E2",
+                "F1", "F2", "G1", "G2", "H1", "H2"))
+
+# Initializing list for storing comparisons
+contrast_results <- list()
+
+# Loop over matched conditions
+for (i in seq_len(nrow(contrast_grid))) {
+  cc <- contrast_grid[i, ]
+
+  # Extract exo forecasting gain for baseline condition
+  base <- pairs %>%
+    filter(id == cc$base) %>%
+    select(replication, penalty, base_gain = delta)
+
+  # Extract exo forecasting gain for extension condition
+  ext <- pairs %>%
+    filter(id == cc$extension) %>%
+    select(replication, penalty, extension_gain = delta)
+
+  # Match gains by replication and penalty
+  matched_gains <- inner_join(base, ext, by = c("replication", "penalty"))
+
+  # Calc change in exo forecasting gain from baseline to extension
+  matched_gains$change <- matched_gains$extension_gain - matched_gains$base_gain
+
+  # Summarize changes across replications
+  contrast_summary <- matched_gains %>%
+    group_by(penalty) %>%
+    summarise(
+      n_pairs = n(),
+      mean_change = mean(change),
+      MCSE = sd_na(change) / sqrt(n_pairs),
+      .groups = "drop")
+
+  # Add identifiers for matched conditions and store results
+  contrast_results[[i]] <- contrast_summary %>%
+    mutate(base = cc$base, extension = cc$extension)
+}
+
+# Combine comparisons into one table
+gain_contrasts <- bind_rows(contrast_results)
+knitr::kable(gain_contrasts, digits = 3)
+
+#### Saving comparison tables
+write.csv(paired_summary, file.path(output_dir, "Paired_Exogenous_Gains.csv"),
+          row.names = FALSE)
+write.csv(reg_summary, file.path(output_dir, "Regularization_Gains.csv"),
+          row.names = FALSE)
+write.csv(gain_contrasts, file.path(output_dir, "Matched_Condition_Gains.csv"),
+          row.names = FALSE)
+```
+
+# Interpretation
+
+Positive paired gains favor inclusion of exogenous information or regularization. 
+
+Comparisons:
+
+F1/A1 and F2/A5 for sparsity; 
+
+G1/G2 against A1 for entrywise signal; 
+
+H1/A2 and H2/B2 for covariance. 
+
+
+Fixed spectral radius does not imply fixed spectral dependence. Increasing nonzero beta also increases aggregate signal. E1 is an overfitted candidate exogenous lag order under a zero-effect DGP. Coefficient recovery uses the final BigVAR coefficient matrix and full-sample OLS estimates and forecast evaluation uses held-out observations. The covariance experiment assesses robustness of least-squares estimators, not covariance-weighted likelihood. Different sample sizes have different test windows. The design is targeted and, again, not factorial.
+
+# Session information
+
+```{r}
+sessionInfo()
+```
