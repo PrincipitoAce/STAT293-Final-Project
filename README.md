@@ -29,6 +29,6 @@ First, download the zip file for this repository. After extracting your files, u
 source("00_requirements.R")
 rmarkdown::render("11_RMD_Simulation.Rmd") # Simulation experiments
 rmarkdown::render("12_RMD_model_evaluation.rmd") # Real data experiments
-rmarkdown::render("21_RMD_SimulationFigures.Rmd") # Simulation experiments
+rmarkdown::render("21_RMD_SimulationFigures.Rmd") # Figures for simulation experiments
 ```
 
