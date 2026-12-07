@@ -41,3 +41,47 @@ rmarkdown::render("21_RMD_SimulationFigures.Rmd") # Figures for simulation exper
 ```
 
 Simulations take approximately 5 to 6 hours to run. Progress can be tracked via the Simulation_Results folder which stores each replication's output as .rds files. 
+
+## Simulation Design
+
+Please use the two tables below to navigate the simulation results produced by this project. 
+
+### Experimental Groups
+
+| Experiment | Factor | Notation | Experimental Levels |
+| :---: | :--- | :---: | :---: |
+| A | Exogenous effect strength | $\beta$ magnitudes | None, Weak, Strong |
+| A | Endogenous temporal dependence | $\rho(C)$ | 0.2, 0.8 |
+| B | Number of nonzero exogenous effects | $n_\beta$ | 0, 2, 10 |
+| C | Endogenous lag order | $p$ | 1, 3 |
+| D | Sample size | $T$ | 100, 200, 400 |
+| E | Exogenous lag order | $s$ | 1, 3 |
+| F | Endogenous sparsity ($p=1$) | $\lVert\Phi\rVert_0$ | 39, 74 |
+| G | Endogenous entrywise signal ($p=1$) | $\gamma$ | 0.05, 0.20, 0.25, 0.50 |
+| H | Innovation covariance structure | $\Sigma_\varepsilon$ | Identity, Toeplitz |
+### Experimental Conditions
+
+| Condition | $\rho$ | Strength | $n_\beta$ | $T$ | $p$ | $s$ | Bands | $\gamma$ | $c_u$ |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| A1 | 0.2 | None | 0 | 200 | 1 | 1 | 1 | 0.05 | 0.0 |
+| A2 | 0.8 | None | 0 | 200 | 1 | 1 | 1 | 0.20 | 0.0 |
+| A3 | 0.2 | Weak | 2 | 200 | 1 | 1 | 1 | 0.05 | 0.0 |
+| A4 | 0.8 | Weak | 2 | 200 | 1 | 1 | 1 | 0.20 | 0.0 |
+| A5 | 0.2 | Strong | 2 | 200 | 1 | 1 | 1 | 0.05 | 0.0 |
+| A6 | 0.8 | Strong | 2 | 200 | 1 | 1 | 1 | 0.20 | 0.0 |
+| B1 | 0.8 | Weak | 10 | 200 | 1 | 1 | 1 | 0.20 | 0.0 |
+| B2 | 0.8 | Strong | 10 | 200 | 1 | 1 | 1 | 0.20 | 0.0 |
+| C1 | 0.8 | None | 0 | 200 | 3 | 1 | 1 | 0.20 | 0.0 |
+| C2 | 0.8 | Strong | 10 | 200 | 3 | 1 | 1 | 0.20 | 0.0 |
+| D1 | 0.8 | None | 0 | 100 | 3 | 1 | 1 | 0.20 | 0.0 |
+| D2 | 0.8 | Strong | 10 | 100 | 3 | 1 | 1 | 0.20 | 0.0 |
+| D3 | 0.8 | None | 0 | 400 | 3 | 1 | 1 | 0.20 | 0.0 |
+| D4 | 0.8 | Strong | 10 | 400 | 3 | 1 | 1 | 0.20 | 0.0 |
+| E1 | 0.8 | None | 0 | 200 | 3 | 3 | 1 | 0.20 | 0.0 |
+| E2 | 0.8 | Strong | 10 | 200 | 3 | 3 | 1 | 0.20 | 0.0 |
+| F1 | 0.8 | None | 0 | 200 | 1 | 1 | 3 | 0.20 | 0.0 |
+| F2 | 0.8 | Strong | 2 | 200 | 1 | 1 | 3 | 0.20 | 0.0 |
+| G1 | 0.8 | None | 0 | 200 | 1 | 1 | 1 | 0.25 | 0.0 |
+| G2 | 0.8 | None | 0 | 200 | 1 | 1 | 1 | 0.50 | 0.0 |
+| H1 | 0.8 | None | 0 | 200 | 1 | 1 | 1 | 0.20 | 0.5 |
+| H2 | 0.8 | Strong | 10 | 200 | 1 | 1 | 1 | 0.20 | 0.5 |
