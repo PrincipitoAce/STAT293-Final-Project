@@ -1,5 +1,5 @@
 ---
-title: "Evaluating Regularized VARX-L Models Through Simulation: Forecasting and Variable Selection"
+title: "Comparing Regularized VAR and VARX Models: Simulation and Forecast Analysis with Economic Data"
 author: "Alexis Fernandes and Ace I. Mejia-Sanchez"
 output: pdf_document
 header-includes:
