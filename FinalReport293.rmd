@@ -1,0 +1,520 @@
+---
+title: "Evaluating Regularized VARX-L Models Through Simulation: Forecasting and Variable Selection"
+author: "Alexis Fernandes and Ace I. Mejia-Sanchez"
+output:
+  pdf_document: default
+---
+
+\begin{center}
+***Abstract***
+
+This project investigates regularized vector autoregressive and vector autoregressive models with exogenous variables for multivariate time series forecasting. The study first uses simulation experiments to see how different regularization structures perform under varying levels of endogenous and exogenous signal strength, sample sizes, and repetitions. Models are evaluated based on out-of-sample mean squared forecast error, coefficient estimation error, and variable selection performance, including true and false positive rates.
+
+Following the simulation study, we apply these methods to real monthly U.S. unemployment data for four demographic groups: Asian, Black, Hispanic, and White workers. Economic indicators are incorporated as exogenous predictors to check whether they provide additional information for forecasting unemployment rates. Model performance is evaluated using rolling time-series cross-validation and compared against historical mean and random walk benchmarks. We also examine model sparsity and forecasting performance under alternative model specifications.
+
+The simulation results show (INSERT CONCLUSIONS HERE FOR SIMULATION). In the real-data application, VAR-L models generally achieve lower out-of-sample forecasting errors than VARX-L models, suggesting that the selected economic indicators do not consistently improve predictive performance under the specifications examined. This study demonstrates the role of regularization in controlling model complexity and the importance of evaluating model performance across different data settings.
+
+\end{center}
+
+## Introduction
+
+|     Weather forecasting is a common example of the challenges involved in modeling multiple related time series. Variables such as temperature, humidity, atmospheric pressure, and wind speed evolve over time and may influence one another. For example, changes in atmospheric pressure may be associated with changes in wind speed, while temperature and humidity may provide information about future weather conditions. Because these variables are interconnected, predicting one variable may require considering both its own historical values and the past values of other variables.
+
+|     A common approach to modeling these relationships is through vector autoregressive models, also known as VAR, which use the histories of multiple variables to forecast their future values. However, as the number of variables and time lags increases, the number of coefficients that must be estimated grows substantially. This can make estimation more difficult and increase the risk of overfitting, particularly when the available sample size is limited. Regularization addresses this challenge by penalizing model coefficients, reducing model complexity, and identifying potentially important relationships.
+
+|     Different regularization approaches make different assumptions about how relationships among variables are structured. The Basic approach penalizes individual coefficients independently, allowing the model to select specific relationships without imposing additional grouping assumptions. In contrast, OwnOther incorporates structure by distinguishing a variable's own past effects from the effects of other variables. For example, a temperature series may be strongly related to its own previous values, while its relationships with humidity, pressure, and wind speed may follow a different pattern. These approaches may therefore behave differently depending on the underlying relationships among the variables. Another consideration is whether additional external information improves forecasting. A VAR model relies on the histories of the variables being modeled, whereas a VARX model also incorporates exogenous predictors. In weather forecasting, this could include external atmospheric measurements or other available predictors that provide information beyond the modeled weather variables. Such information may improve forecasts when it contains meaningful predictive signals, but including weakly informative predictors may increase model complexity without improving accuracy.
+
+|     This project compares VAR and VARX models using the Basic and OwnOther regularization structures to understand how different modeling assumptions affect forecasting performance. Specifically, we investigate when incorporating exogenous information improves forecasting accuracy, whether the Basic or OwnOther penalty performs better under different relationship structures, and how the strength of predictive relationships affects coefficient selection and model sparsity. We first examine these questions through simulation experiments, where the underlying relationships are controlled, and then apply the methods to real monthly unemployment data for four demographic groups. This allows us to evaluate whether the patterns observed in simulation also appear in a practical economic forecasting application.
+
+
+## Models and Methods
+
+Notation follows Nicholson, Matteson and Bien (2017), where $k$ is the number of series we forecast (endogenous), $m$ the number of exogenous series, $p$ and $s$ the lag orders of the endogenous and exogenous series, and $T$ the number of observations. Basu and Michailidis (2015) write $p$ for the number of series, $d$ for the lag order, and $A_\ell$ for the transition matrices; here their results are restated with $k$, $p$ and $\Phi^{(\ell)}$. All series are standardized, so the intercept is estimated separately and left unpenalized.
+
+### Data-generating model and assumptions
+
+The VARX model is
+
+$$
+y_t = \nu + \sum_{\ell=1}^{p} \Phi^{(\ell)} y_{t-\ell} + \sum_{j=1}^{s} \beta^{(j)} x_{t-j} + u_t
+$$
+
+Here, $y_t \in \mathbb{R}^k$ represents the endogenous variables we want to forecast, and $x_t \in \mathbb{R}^m$ represents the exogenous variables that may provide additional predictive information. The intercept is $\nu$, while $\Phi^{(\ell)}$ and $\beta^{(j)}$ contain the coefficients for the endogenous and exogenous variables, respectively. The error term is $u_t$, with covariance matrix $\Sigma_u$.
+
+When all exogenous coefficients are zero, the VARX model reduces to an ordinary VAR model. The number of coefficients in each model is
+
+$$
+{\mathrm{VARX}} = k^2p+kms,
+\qquad
+{\mathrm{VAR}} = k^2p.
+$$
+
+Since the number of coefficients can be large relative to the sample size, estimating these models can be challenging. Regularization addresses this problem by shrinking less important coefficients toward zero. The model assumes that the error terms have a positive definite covariance matrix. Under the theoretical framework of Basu and Michailidis (2015), the errors are also assumed to follow a Gaussian distribution:
+
+$$
+u_t\sim N(0,\Sigma_u).
+$$
+
+We also assume sparsity, meaning that only a small portion of the model coefficients are nonzero. If $q$ is the total number of coefficients, then $q_0$ represents the number of nonzero coefficients. This assumption motivates regularization, which shrinks less useful coefficients toward zero to produce a simpler model. The stability and stationarity conditions are also important for these models and are discussed in greater detail in the Simulation Design section.
+
+
+
+### The two estimators
+
+**VARX-L (Nicholson, Matteson and Bien, 2017).** VARX-L solves a penalized least squares problem
+
+$$
+\min_{\nu,\, \Phi,\, \beta} \;\; \sum_{t} \Big\| y_t - \nu - \sum_{\ell=1}^{p} \Phi^{(\ell)} y_{t-\ell} - \sum_{j=1}^{s} \beta^{(j)} x_{t-j} \Big\|_F^2 \;+\; \lambda \big[ P_y(\Phi) + P_x(\beta) \big],
+$$
+
+The intercept is not penalized. The penalty parameter, $\lambda$, controls how strongly the coefficients are pushed toward zero. A larger value of $\lambda$ produces a simpler model by removing more coefficients. In this project, we use 2 penalty structures:
+
+- **Basic (lasso):** $P_y(\Phi) = \lVert \Phi \rVert_1$ and $P_x(\beta) = \lVert \beta \rVert_1$, the sums of the absolute values of all entries. It sets individual coefficients to zero and assumes no group structure.
+
+- **Own/other group:** This penalty groups coefficients according to the type of relationship they represent. For each lag, the diagonal coefficients represent a variable's relationship with its own past values (own effects), while the off-diagonal coefficients represent relationships with other variables (other effects). Each exogenous predictor at each lag is also treated as a group, containing its effects across all endogenous variables. This encourages coefficients within a group to be selected or removed together.
+
+Because the same penalty parameter is applied to all coefficients, the variables are standardized so they are on comparable scales. $\lambda$ is selected using rolling time-series cross-validation. The first third of the observations is used to initialize the model, and the middle third is used to select the value of $\lambda$ that produces the lowest $h$-step forecasting error. The final third is reserved for evaluating forecasting performance. The model is refitted at each forecast origin. We use the BigVAR package in R, which fits the Basic penalty using coordinate descent and the Own/Other penalty using block coordinate descent.
+
+**Basu and Michailidis (2015): $\ell_1$-penalized VAR.** Their model is the VAR with no exogenous series, $y_t = \sum_{\ell=1}^{p} \Phi^{(\ell)} y_{t-\ell} + u_t$, estimated by the lasso,
+
+$$
+\hat{\Phi} \;=\; \arg\min_{\Phi} \; \frac{1}{N} \sum_{t} \Big\| y_t - \sum_{\ell=1}^{p} \Phi^{(\ell)} y_{t-\ell} \Big\|_2^2 + \lambda_N \lVert \Phi \rVert_1 ,
+$$
+where $N = T - p$ is the effective sample size. This estimator is similar to the Basic VARX-L model, but it does not include exogenous variables or an intercept. Basu and Michailidis focus on the theoretical properties of the lasso VAR estimator. They show that accurate estimation is possible when the data contain enough information to estimate the coefficients and the relationship between the lagged observations and the errors is sufficiently small. Their results also show that the amount of data needed depends on the number of nonzero coefficients, the model dimensions, and the strength of temporal dependence. Further explanations of the stability and dependence conditions are provided in the Simulation Design section.
+
+### How we implement the the Comparison
+|     We represent the Basu and Michailidis estimator using the Basic lasso penalty applied only to the endogenous variables. We refer to this model as VAR-L. VARX-L includes the additional exogenous variables, while VAR-L does not. To make the comparison fair, we use the same rolling time-series cross-validation procedure to select $\lambda$ for both methods rather than using the theoretical penalty rate from Basu and Michailidis. When the exogenous coefficients are zero, the Basic VARX-L model reduces to VAR-L, assuming the same intercept treatment. This allows us to examine whether including external predictors improves forecasting performance.
+
+### Differences that motivate the experiments
+
+| Difference | Lasso VAR (Basu--Michailidis) | VARX-L | Experiment it motivates |
+|---|---|---|---|
+| Exogenous series | Not used | Used, with its own penalty | Vary the effect of $x_t$: none, weak, strong |
+| Number of coefficients $q$ | $k^2 p$ | $k^2 p + k m s$ | Vary $T$ against $q$ (lags, $m$, $k$) |
+| Penalty | $\ell_1$ only | $\ell_1$ or group penalties | Compare Basic with Own/other on a sparse truth |
+| Dependence | Error bound depends on the spectrum of the process | Not analysed theoretically | Weak against strong dependence (spectral radius 0.2 against 0.8) |
+| Tuning | $\lambda_N \gtrsim \sqrt{\log(kp)/N}$ in theory | Rolling cross-validation | Same CV rule for both, so tuning is not a confounder |
+
+These differences lead to four hypotheses that we examine in our simulations. First, when exogenous variables have a meaningful effect on the endogenous variables, VARX-L should achieve better forecasting performance because it can use this additional information. Second, when exogenous variables have no effect, VAR-L and VARX-L should perform similarly, although VARX-L may perform slightly worse because it estimates additional coefficients that do not provide useful information. Third, stronger temporal dependence and smaller sample sizes should make forecasting more difficult for both methods. Finally, the Own/Other penalty should perform better when its grouping structure matches the true relationships among the variables. Since our simulation has one exogenous variable affecting only two equations, this penalty may not match the underlying coefficient structure well.
+
+
+## Numerical Experiments
+
+## Real Data Application
+### Data and Research Objective
+
+|      The real data application looks at whether regularized vector autoregressive models can capture relationships among unemployment rates across different demographic groups, and whether incorporating external economic information improves forecasting performance. The analysis uses monthly U.S. unemployment data obtained from the Federal Reserve Economic Data (FRED) database. The sample covers January 2003 through December 2024, providing 264 monthly observations before preprocessing. Four unemployment rates are treated as endogenous variables: Asian unemployment rate, Black unemployment rate, Hispanic unemployment rate, White unemployment rate. These series are modeled jointly because unemployment rates across demographic groups may respond to shared economic conditions and exhibit relationships over time. A multivariate time-series approach allows the model to use both the past values of each group's unemployment rate and the past values of the other groups' unemployment rates. The objective is to compare VAR-L and VARX-L models under the Basic and OwnOther penalty structures, examining whether including exogenous economic information changes forecasting performance and the estimated relationships among the unemployment series.
+
+### Variables and Preprocessing
+
+|     The four endogenous variables are monthly unemployment rates for Asian, Black, Hispanic, and White populations. These series are obtained from the U.S. Bureau of Labor Statistics' Current Population Survey, distributed through FRED. The unemployment rates are retained in levels before standardization. The series provide monthly measures of unemployment across the four demographic groups.
+|     In addition to the unemployment rates, seven economic indicators are included as exogenous variables to examine whether broader economic conditions provide additional predictive information. These include the Economic Policy Uncertainty (EPU) Index, Consumer Price Index (CPI), payroll employment, job openings, the federal funds rate, labor force participation rate, and consumer sentiment. Together, these variables represent different aspects of the economy, including economic uncertainty, inflation, employment conditions, monetary policy, and consumer confidence. The EPU index, developed by Baker, Bloom, and Davis, measures changes in economic policy uncertainty and is available through FRED.
+
+|     The following table summarizes the variables and their preprocessing steps.
+
+```{r,echo=FALSE}
+variable_table <- data.frame(
+  Variable = c(
+    "Asian unemployment rate",
+    "Black unemployment rate",
+    "Hispanic unemployment rate",
+    "White unemployment rate",
+    "Economic Policy Uncertainty (EPU)",
+    "Consumer Price Index (CPI)",
+    "Payroll employment",
+    "Job openings",
+    "Federal funds rate",
+    "Labor force participation rate",
+    "Consumer sentiment"
+  ),
+  Role = c(
+    rep("Endogenous", 4),
+    rep("Exogenous", 7)
+  ),
+  Preprocessing = c(
+    rep("Retained in levels", 4),
+    "Natural logarithm",
+    rep("100 times the log first difference", 3),
+    rep("First difference", 3)
+  )
+)
+
+knitr::kable(
+  variable_table,
+  caption = "Summary of Endogenous and Exogenous Variables"
+)
+```
+
+
+|     The transformations were selected to make the exogenous economic indicators more suitable for time-series modeling. The log first differences of CPI, payroll employment, and job openings approximate percentage changes. The federal funds rate, labor force participation rate, and consumer sentiment are first-differenced to represent monthly changes rather than their original levels. EPU is log-transformed to reduce its scale and skewness. The unemployment rates are retained in levels because the application focuses on their joint dynamics across demographic groups. After these transformations, the endogenous and exogenous variables are standardized to have approximately zero means and unit variances. Standardization places variables measured on different scales on a comparable scale for regularized estimation. The initial dataset contains 264 monthly observations and 11 variables: four endogenous variables and seven exogenous variables. First differencing produces an initial missing observation for the transformed series, which is removed during preprocessing. Thus, assuming no additional missing observations, the final modeling dataset contains 263 observations.
+
+### Model Specifications
+
+|     Two regularized vector autoregressive models were considered: VAR-L and VARX-L. Both models use the four unemployment rates: Asian, Black, Hispanic, and White as endogenous variables. The VARX-L model incorporates the seven exogenous economic indicators: Economic Policy Uncertainty, CPI, payroll employment, job openings, the federal funds rate, labor force participation rate, and consumer sentiment. The VAR-L model uses the past values of the four unemployment rates to predict their future values. In contrast, the VARX-L model incorporates both past unemployment rates and lagged values of the exogenous economic indicators. This allows us to evaluate whether including broader economic information improves unemployment forecasting performance. Both models were estimated using four endogenous lags $p=4$. The VARX-L model additionally used four exogenous lags $s=4$. So, the VAR-L model includes only lagged endogenous variables, while the VARX-L model includes both lagged endogenous and exogenous variables.
+
+|     To encourage sparse coefficient estimates, two regularization structures available in the BigVAR package were considered: Basic and OwnOther. The Basic structure applies regularization to individual coefficients, encouraging the model to exclude less informative predictors. The OwnOther structure groups coefficients according to their relationships with the response variables, allowing the model to distinguish between a variable's own lagged effects and its effects on other variables. The regularization parameter, $\lambda$, controls the strength of the penalty. Larger values generally produce more sparse coefficient estimates, while smaller values allow more coefficients to remain in the model. The value of $\lambda$ was selected through rolling cross-validation using the training data. The four resulting model configurations were VAR-L Basic, VAR-L OwnOther, VARX-L Basic, and VARX-L OwnOther. Each configuration was evaluated at forecast horizons of one month $h=1$ and twelve months $h=12$ to compare short-term and longer-term forecasting performance.
+
+### Justification of Methods and Model Assumptions
+
+|     Regularized VAR models are appropriate for this application because the objective is to forecast multiple unemployment-rate series that may be related over time. The four unemployment rates represent different demographic groups and may share common economic patterns. A VAR framework accounts for these relationships by allowing each unemployment rate to depend on its own past values as well as the past values of the other unemployment rates. The VARX-L model extends this framework by incorporating external economic indicators that may provide additional predictive information. Economic uncertainty, inflation, employment conditions, interest rates, labor force participation, and consumer sentiment may be associated with changes in unemployment. Including these indicators allows us to investigate whether broader economic information improves forecasting performance beyond what can be learned from the unemployment rates alone.
+
+|     Regularization is particularly useful because the models contain multiple variables and lagged predictors, resulting in a relatively large number of coefficients to estimate. The Basic and OwnOther penalty structures encourage sparse coefficient estimates, which can reduce model complexity and help limit overfitting. Comparing these structures also allows us to examine whether different assumptions about coefficient sparsity affect forecasting accuracy.
+
+|     Several limitations should be considered. First, the unemployment rates may not be stationary in levels, while their first differences appear to be stationary. We kept the rates in levels because our goal was to forecast unemployment rates directly. However, nonstationarity may affect the models, and there may be long-term relationships between the unemployment series. Second, including economic indicators assumes that their past values may help predict unemployment. However, these variables may be related to each other, and their inclusion does not mean they cause changes in unemployment. Their usefulness should be judged by how well the models forecast future values. Finally, the data include the COVID-19 pandemic, which caused major changes in the economy and unemployment. These changes may have affected the relationships between the variables, making past patterns less reliable for future predictions. VAR-L and VARX-L are useful for comparing whether unemployment history or additional economic indicators lead to better forecasts. However, the results should be interpreted carefully because of nonstationarity, major economic changes, and the assumptions made by the models.
+
+### Real Data Results
+|     The VAR-L and VARX-L models were fit to the monthly unemployment rates for Asian, Black, Hispanic, and White workers. The VAR-L models use lagged unemployment rates to forecast future unemployment, whereas the VARX-L models additionally incorporate lagged economic indicators. Both methods were estimated using four endogenous lags, and the VARX-L models included four exogenous lags. The Basic and OwnOther penalty structures were considered for each method. Out-of-sample forecasting performance was evaluated at one-month and twelve-month forecast horizons using mean squared forecast error . Relative MSFE values were also calculated using the historical mean and random walk as benchmark forecasts. These comparisons help assess whether including exogenous economic indicators improves predictive performance.
+```{r, echo=FALSE}
+results_h1 <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  OOS_MSFE = c(
+    1.209490,
+    1.215534,
+    1.289346,
+    1.305895
+  ),
+  Relative_MSFE = c(
+    0.1928500,
+    0.1938135,
+    0.2055828,
+    0.2082214
+  ),
+  Rel_to_RW = c(
+    0.9992568,
+    1.0042496,
+    1.0652322,
+    1.0789043
+  ),
+  Sparsity = c(
+    0.7500000,
+    0.6875000,
+    0.7109375,
+    0.5937500
+  )
+)
+
+knitr::kable(
+  results_h1,
+  digits = 4,
+  caption = "One-Month Out-of-Sample Forecasting Performance"
+)
+```
+
+|     At the one-month forecast horizon, VAR-L Basic achieved the lowest out-of-sample MSFE of 1.2095, followed by VAR-L OwnOther at 1.2155. Both VAR-L models outperformed their VARX-L counterparts, suggesting that incorporating the seven external economic predictors did not improve short-term forecasting performance. VARX-L Basic achieved an MSFE of 1.2923, while VARX-L OwnOther had the highest MSFE of 1.3144. All four models had relative MSFE values below one compared with the historical mean benchmark, indicating that they outperformed the historical mean. However, when compared with the random walk benchmark, VAR-L Basic performed approximately the same, with a relative MSFE of 0.9993. The remaining three models had relative MSFE values slightly above one, indicating that they performed worse than the random walk benchmark.
+
+|     In terms of sparsity, VAR-L Basic produced the sparsest model, with 75% of its estimated coefficients equal to zero. VAR-L OwnOther followed with 68.75% sparsity, while VARX-L Basic and VARX-L OwnOther had sparsity levels of approximately 72.16% and 61.36%, respectively. Overall, the VAR-L models provided better one-month-ahead forecasting performance than the VARX-L models, suggesting that the additional economic predictors did not provide substantial improvements for short-term unemployment forecasting.
+
+```{r, echo=FALSE}
+results_h12 <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  OOS_MSFE = c(
+    7.609394,
+    6.767754,
+    7.410409,
+    7.251620
+  ),
+  Relative_MSFE = c(
+    1.141025,
+    1.014821,
+    1.111187,
+    1.087377
+  ),
+  Rel_to_RW = c(
+    0.9493273,
+    0.8443266,
+    0.9245024,
+    0.9046924
+  ),
+  Sparsity = c(
+    0.7812500,
+    0.1875000,
+    0.7159091,
+    0.6136364
+  )
+)
+
+knitr::kable(
+  results_h12,
+  digits = 4,
+  caption = "Twelve Month Out-of-Sample Forecasting Performance"
+)
+```
+
+|     At the 12-month forecast horizon, VAR-L OwnOther achieved the lowest out-of-sample MSFE of 6.7678, followed by VARX-L OwnOther at 7.2516. VARX-L Basic achieved an MSFE of 7.4104, while VAR-L Basic had the highest MSFE of 7.6094. Unlike the one-month results, none of the models outperformed the historical mean benchmark, as all relative MSFE values were greater than one. However, all four models outperformed the random walk benchmark, with relative MSFE values below one. VAR-L OwnOther had the strongest performance relative to both benchmarks, suggesting that the OwnOther penalty structure was more effective for longer-term forecasting in this application.
+
+|     In terms of sparsity, VAR-L Basic had the highest proportion of zero coefficients at 78.13%, while VAR-L OwnOther had the lowest at 18.75%. This suggests that the OwnOther model retained substantially more coefficients despite achieving the lowest forecasting error. All four models selected a lambda value at the lower boundary of the small tuning grid, so these results should be interpreted with some caution.
+
+### Sensitivity Analysis
+
+|     To evaluate the robustness of the real-data findings, sensitivity analyses were considered to determine whether the relative performance of VAR-L and VARX-L depends on the sample period, lag specification, or regularization parameter selection. First, a pre-COVID analysis was considered to examine whether the unusual economic conditions during the COVID-19 pandemic influenced the estimated relationships and forecasting performance. The models were refitted using observations from January 2003 through February 2020, while maintaining the same endogenous and exogenous variables, lag orders, penalty structures, and forecasting horizons as the main analysis. Comparing the pre-COVID results with the full-sample results provides insight into whether the conclusions are sensitive to the inclusion of the pandemic period.
+
+|     Next, the regularization parameter search should be examined because all four models selected lambda values at the lower boundary of the original candidate grid. Expanding the search grid to include smaller lambda values would help determine whether the selected penalty parameters, coefficient sparsity, and forecasting performance are sensitive to the original search range. Together, these analyses help evaluate whether the main findings are consistent across alternative modeling choices rather than being driven by a particular sample period or regularization parameter search.
+
+### COVID Sensitivity Analysis
+
+|     To examine whether the forecasting results were influenced by the COVID-19 period, the analysis was repeated using observations from January 2003 through February 2020. The same four unemployment variables, seven exogenous economic predictors, lag orders, and smaller lambda grid were retained to make the results comparable with the primary analysis.
+
+```{r, echo=FALSE}
+results_pre_covid_h1 <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  Lambda = c(
+    5.171637,
+    5.014223,
+    5.171637,
+    5.014223
+  ),
+  OOS.MSFE = c(
+    0.10309859,
+    0.09570589,
+    0.10412849,
+    0.09341792
+  ),
+  Rel.to.Mean = c(
+    0.02221172,
+    0.02061902,
+    0.02243360,
+    0.02012610
+  ),
+  Rel.to.RW = c(
+    0.9681287,
+    0.8987088,
+    0.9777997,
+    0.8772240
+  ),
+  Sparsity = c(
+    0.6562500,
+    0.6250000,
+    0.7613636,
+    0.7727273
+  ),
+  Lower.Edge = rep(TRUE, 4),
+  Upper.Edge = rep(FALSE, 4)
+)
+
+knitr::kable(
+  results_pre_covid_h1,
+  digits = 4,
+  caption = "Pre-COVID One Month Forecasting Performance"
+)
+```
+
+```{r, echo=FALSE}
+results_pre_covid_h12 <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  Lambda = c(
+    5.171637,
+    5.014223,
+    5.171637,
+    5.014223
+  ),
+  OOS.MSFE = c(
+    1.1998136,
+    1.1269827,
+    0.6662032,
+    0.6270796
+  ),
+  Rel.to.Mean = c(
+    0.2306807,
+    0.2166780,
+    0.1280867,
+    0.1205647
+  ),
+  Rel.to.RW = c(
+    1.9000460,
+    1.7847098,
+    1.0550111,
+    0.9930543
+  ),
+  Sparsity = c(
+    0.6718750,
+    0.6250000,
+    0.7329545,
+    0.7727273
+  ),
+  Lower.Edge = rep(TRUE, 4),
+  Upper.Edge = rep(FALSE, 4)
+)
+
+knitr::kable(
+  results_pre_covid_h12,
+  digits = 4,
+  caption = "Pre-COVID Twelve Month Forecasting Performance"
+)
+```
+
+
+|     At the one-month forecast horizon, VARX-L OwnOther achieved the lowest out-of-sample MSFE of 0.0934, followed closely by VAR-L OwnOther at 0.0957. The Basic penalty models produced slightly higher forecast errors. All four models outperformed both the historical mean and random walk benchmarks, as their relative MSFE values were below one. VARX-L OwnOther also produced the highest sparsity at approximately 77.27%, indicating that it achieved the lowest forecasting error while retaining a relatively small number of nonzero coefficients.
+
+|     At the twelve-month forecast horizon, the VARX-L models performed better than the VAR-L models. VARX-L OwnOther achieved the lowest MSFE of 0.6271, followed by VARX-L Basic at 0.6662. In comparison, VAR-L OwnOther and VAR-L Basic achieved MSFEs of 1.1270 and 1.1998, respectively. All four models outperformed the historical mean benchmark, but only VARX-L OwnOther outperformed the random walk benchmark, with a relative MSFE of 0.9931. These results suggest that external economic predictors provided additional forecasting information for longer-term unemployment forecasts before the COVID-19 period.
+
+|     All four models selected the smallest lambda value in the tuning grid at both forecast horizons. This suggests that the grid may not have included small enough values, so the results should be interpreted with caution. Overall, the pre-COVID results differ from the full-sample results. In particular, VARX-L performed better than VAR-L at the twelve-month horizon. This suggests that external economic predictors may be more useful during some time periods than others.
+
+### Lambda Grid Sensitivity 
+|     To examine the sensitivity of the results to the choice of penalty parameter, we expanded the lambda grid from 25 to 1,000 candidate values while keeping the other model settings unchanged. In the original analysis, some models selected lambda values at the lower boundary of the search grid, raising concerns that the selected penalty values might be restricted by the range considered.
+```{r, echo=FALSE}
+results_h1_expanded <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  Lambda = c(
+    1.740643,
+    2.375921,
+    2.503827,
+    3.417643
+  ),
+  OOS.MSFE = c(
+    1.232434,
+    1.233577,
+    2.109325,
+    1.449282
+  ),
+  Relative.MSFE = c(
+    0.1965083,
+    0.1966906,
+    0.3363262,
+    0.2310840
+  ),
+  Rel.to.RW = c(
+    1.018213,
+    1.019157,
+    1.742682,
+    1.197368
+  ),
+  Sparsity = c(
+    0.6093750,
+    0.4375000,
+    0.5397727,
+    0.5000000
+  ),
+  Lower.Edge = c(
+    FALSE, FALSE, FALSE, FALSE
+  ),
+  Upper.Edge = c(
+    FALSE, FALSE, FALSE, FALSE
+  )
+)
+
+knitr::kable(
+  results_h1_expanded,
+  digits = 4,
+  caption = "One-Month Forecasting Performance Using the Expanded Lambda Grid"
+)
+```
+
+```{r, echo=FALSE}
+results_h12_sensitivity <- data.frame(
+  Model = c(
+    "VAR-L Basic",
+    "VAR-L OwnOther",
+    "VARX-L Basic",
+    "VARX-L OwnOther"
+  ),
+  Lambda = c(
+    1.2100822,
+    1.1482659,
+    0.4065656,
+    0.1864527
+  ),
+  OOS.MSFE = c(
+    11.35812,
+    10.61085,
+    13.54753,
+    14.98961
+  ),
+  Rel.to.Mean = c(
+    1.703145,
+    1.591092,
+    2.031446,
+    2.247685
+  ),
+  Rel.to.RW = c(
+    1.417008,
+    1.323781,
+    1.690153,
+    1.870063
+  ),
+  Sparsity = c(
+    0.5000000,
+    0.0000000,
+    0.0703125,
+    0.0000000
+  ),
+  Lower.Edge = rep(FALSE, 4),
+  Upper.Edge = rep(FALSE, 4)
+)
+
+knitr::kable(
+  results_h12_sensitivity,
+  digits = 4,
+  caption = "Twelve-Month Forecast Horizon Using the Expanded Lambda Grid"
+)
+```
+
+
+|     At the one-month forecast horizon, the expanded-grid results were generally consistent with the primary analysis. VAR-L Basic achieved the lowest MSFE of 1.2324, closely followed by VAR-L OwnOther at 1.2336. Both VARX-L models continued to produce higher forecast errors, with VARX-L Basic performing worst at 2.1093. Although the absolute MSFE values changed, the overall ranking remained similar, with the VAR-L models outperforming the VARX-L models.
+
+|     At the twelve-month horizon, VAR-L OwnOther achieved the lowest MSFE of 10.6109, followed by VAR-L Basic at 11.3581. Both VARX-L models had substantially higher forecast errors. This differs from the primary small-grid results, where VAR-L OwnOther also achieved the lowest MSFE, but the relative ordering of the remaining models changed. In both analyses, however, the VAR-L models performed better than the VARX-L models.
+
+|     The expanded grid also provided additional information about the stability of the tuning procedure. In the primary analysis, all four models selected lambda values at the lower boundary of the smaller grid at both forecast horizons. With the expanded grid, none of the models selected a boundary value at the one-month horizon. At twelve months, only VARX-L OwnOther selected a lambda at the lower boundary. This suggests that the smaller grid may have restricted the range of penalty values available during tuning, particularly because every model selected the lower boundary in the primary analysis. The sensitivity analysis supports the main conclusion that VAR-L outperformed VARX-L in this application. Although expanding the lambda grid changed the absolute forecasting errors and some model rankings, the VAR-L models continued to perform better than their VARX-L counterparts at both forecast horizons. The expanded grid also reduced the boundary-selection issue observed in the primary analysis, providing additional evidence that the main comparison was not solely driven by the smaller tuning range.
+
+### Relationship to Simulation 
+|     The real-data results differ from the simulation settings in which strong exogenous signals improved forecasting. In the unemployment application, VAR-L outperformed VARX-L at both forecast horizons. One possible explanation is that the economic indicators provide limited additional predictive information beyond the unemployment rates' own histories, or that their predictive relationships are more difficult to identify in the real dataset. The simulation results also demonstrated that penalty performance depends on the underlying signal structure. This is consistent with the real-data results, where Basic performed better at the one-month horizon, but OwnOther performed better at the twelve-month horizon. The preferred penalty structure therefore depends on the forecasting setting rather than one method consistently outperforming the other.
+
+
+### Model diagnostics and Stability
+|     One concern in the model results is the selection of the penalty parameter, lambda. In the primary analysis, all four models selected the smallest lambda value in the tuning grid at both forecast horizons. This suggests that the selected values may be limited by the range of the tuning grid. To examine this issue, the tuning grid was expanded in a sensitivity analysis. The expanded grid removed the boundary issue, suggesting that the original grid may have been too limited. However, the overall results remained similar, with VAR-L generally performing better than VARX-L in the full-sample analysis.
+
+|     The pre-COVID analysis produced somewhat different results, particularly at the twelve-month horizon, where VARX-L performed better than VAR-L. This suggests that model performance may depend on the time period being studied. Overall, these findings show that the results are sensitive to the sample period and that the selected tuning parameters should be interpreted with caution.
+
+## Discussions and Conclusions
+### Strengths and Limitations for VAR-L and VARX-L
+|    The simulation study and real-data application demonstrate that the relative performance of VAR-L and VARX-L depends on the underlying data structure and the predictive information provided by the exogenous variables. The simulation study demonstrated that(INSERT HERE)
+
+|    The real-data application produced a different pattern. VAR-L achieved lower out-of-sample MSFE than VARX-L at both the one-month and twelve-month forecast horizons. This suggests that the additional economic indicators did not provide sufficient incremental predictive information to improve forecasts of the four demographic unemployment rates. However, this does not imply that the economic indicators are unrelated to unemployment. Their predictive contributions may be weak, delayed, or difficult to identify using the selected lag structure and regularization approach.
+
+|     The preferred penalty structure also varied across forecast horizons. In the real-data application, Basic performed better for both model families at the one-month horizon, whereas OwnOther performed better at the twelve-month horizon. This reinforces the simulation finding that the performance of a penalty structure depends on the underlying relationships and forecasting objective.
+
+### Method Selection Under Different Data Conditions
+|     The choice between VAR-L and VARX-L depends on how much useful predictive information the exogenous variables provide. Our simulation results suggest that VARX-L can perform better when external variables have strong relationships with the endogenous variables. However, when external variables add little information, VAR-L may be a better choice because it avoids including unnecessary predictors.
+
+|     In the unemployment application, VAR-L outperformed VARX-L at both forecast horizons, suggesting that the additional economic indicators did not improve predictions. The best penalty structure also depended on the forecast horizon: VAR-L Basic performed best at one month, while VAR-L OwnOther performed best at twelve months. Overall, neither method is always better. The choice depends on the data and the forecasting goal.
+
+### Limitations
+|     The real-data application involves economic time series that may exhibit nonstationarity, structural breaks, and changing relationships over time. The unemployment rates showed evidence of nonstationarity in levels, while their first differences showed evidence consistent with stationarity. Retaining the unemployment rates in levels preserves the original forecasting objective, but it also means that the model assumptions and potential long-run relationships require careful consideration. In addition, the COVID-19 pandemic may have altered unemployment patterns and relationships among the variables, potentially affecting model estimation and forecasting performance.
+
+Also, the computational implementation introduces additional considerations. Standardizing the complete dataset before rolling out-of-sample evaluation can introduce information leakage because future observations influence the scaling parameters used during model fitting. A stricter forecasting procedure would estimate scaling parameters using only the training observations at each forecast origin and then apply those parameters to the corresponding test observations. Consistent evaluation windows and reproducible model-fitting procedures are also necessary to ensure that differences in forecasting performance reflect the methods rather than changes in implementation.
+
+Finally, the true coefficients are unknown in the real-data application. Consequently, differences in estimated coefficients or selected predictors cannot be interpreted as evidence that one method estimates the underlying relationships more accurately. The comparison instead focuses on observable predictive performance, sparsity, and the substantive conclusions suggested by the selected relationships.
+
+
+### Future Work
+(NEED TO INSERT SIM FUTURE WORK)
+Future analyses on the real data could explore different sets of economic indicators to determine whether other external variables provide useful predictive information. Since the current VARX-L models did not outperform VAR-L, examining other predictors could help identify the conditions under which including exogenous variables improves forecasting performance. Future work could also address the nonstationarity observed in the unemployment series by exploring differenced models or vector error correction models. These approaches could help account for changes over time and potential long-term relationships between unemployment rates. In conclusion, these extensions would provide a more complete understanding of when VAR-L is sufficient and when incorporating external information through VARX-L can improve forecasting performance.
+
+## Summary of Contributions
+For the real-data application, Alexis was primarily responsible for preparing and analyzing the unemployment dataset. This included collecting and preprocessing the FRED data, selecting the four unemployment series and seven economic indicators, applying transformations and standardization, and examining stationarity. Alexis also implemented the VAR-L and VARX-L models using BigVAR, evaluated their forecasting performance at the one-month and twelve-month horizons, and conducted sensitivity analysis by expanding the lambda search grid. Alexis also contributed to interpreting the numerical results, comparing the two methods, and writing the report. GitHub contributions include the R scripts and R Markdown files used for data preprocessing, model fitting, forecasting evaluation, and sensitivity analysis for the real data.
+
+Ace was primarily responsible for designing and implementing the simulation study. This included developing the simulation settings, generating data under different levels of endogenous and exogenous signal strength, fitting the regularized VAR and VARX-L models, and evaluating their performance. Ace also conducted the numerical analysis using forecasting and coefficient estimation measures, including MSFE, coefficient estimation error, true positive rate, and false positive rate. Ace also contributed to interpreting the simulation results, writing the report, and preparing the presentation. Relevant GitHub contributions include the simulation code, model fitting scripts, and numerical results.
